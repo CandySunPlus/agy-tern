@@ -1,6 +1,6 @@
 import type { AvailableCommand, SessionConfigOption, SessionConfigSelectOption } from '@agentclientprotocol/sdk';
 
-export type LocalCommand = 'help' | 'keys' | 'update' | 'model' | 'effort' | 'mode' | 'settings' | 'usage' | 'context' | 'credits' | 'changelog' | 'permissions' | 'sessions' | 'turns' | 'queue' | 'new' | 'rename' | 'account' | 'switch-account' | 'login' | 'changes' | 'commits' | 'tasks' | 'paste-image' | 'find' | 'export' | 'expand' | 'collapse' | 'mcp' | 'plugins' | 'agents' | 'templates' | 'remote-control' | 'agy' | 'exit';
+export type LocalCommand = 'help' | 'keys' | 'update' | 'model' | 'effort' | 'mode' | 'settings' | 'usage' | 'context' | 'credits' | 'changelog' | 'permissions' | 'sessions' | 'turns' | 'queue' | 'new' | 'rename' | 'account' | 'switch-account' | 'login' | 'changes' | 'commits' | 'tasks' | 'paste-image' | 'find' | 'export' | 'expand' | 'collapse' | 'mcp' | 'plugins' | 'agents' | 'templates' | 'remote-control' | 'follow' | 'agy' | 'exit';
 export type CommandCategory = 'frontend' | 'workflow' | 'skill';
 
 const CORE_WORKFLOWS = new Set([
@@ -37,6 +37,7 @@ const LOCAL: readonly Command[] = [
   { name: 'plugins', local: 'plugins', description: 'Browse, toggle, install, import, validate, or sign in to official plugins' },
   { name: 'agents', local: 'agents', description: 'Inspect configured agents and active workspace roots' },
   { name: 'remote-control', local: 'remote-control', description: 'Check, start, or stop the official agy remote-control daemon' },
+  { name: 'follow', local: 'follow', description: 'Toggle automatic live preview of edited files and artifacts in a Tern split', hint: 'on|off' },
   { name: 'agy', local: 'agy', description: 'Hand off temporarily to official agy CLI (for /plugin sign-in, /fork, /btw) and return' },
   { name: 'settings', local: 'settings', description: 'Change model, reasoning and other session options' },
   { name: 'permissions', local: 'permissions', description: 'Inspect mode, approval policy and sandbox visibility' },

@@ -13,6 +13,7 @@ import {
   extractToolFollowUpQuestions,
   type QuestionField,
 } from './follow-up';
+import { parseSubagentToolStep } from './subagents';
 import {
   buildTaskDetailText,
   buildUnifiedDiffHunks,
@@ -691,6 +692,7 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
     }
     case 'tool': {
       const summary = summarizeToolCall(entry.call, callbacks.cwd);
+      const subagent = parseSubagentToolStep(entry);
       const hasMedia = extractToolInlineImages(entry.call).length > 0 ||
         extractToolImagePaths(entry.call, callbacks.cwd).some(checkPathExists);
       const running = entry.call.status === 'in_progress' || entry.call.status === 'pending';
@@ -704,6 +706,29 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
       const age = entry.startedAt !== undefined && entry.endedAt === undefined && running
         ? Math.max(0, callbacks.now - entry.startedAt)
         : undefined;
+      if (subagent) {
+        return <agent key={entry.id}
+          name={subagent.name}
+          agent={subagent.agentType}
+          task={subagent.task}
+          status={subagent.status}
+          model={subagent.model}
+          badges={subagent.badges.length ? subagent.badges : undefined}
+          depth={subagent.depth}
+          stats={age !== undefined || took !== undefined ? { ...(age !== undefined ? { age } : {}), ...(took !== undefined ? { took } : {}) } : undefined}
+          collapsible
+          collapsed={collapsed}
+          onToggle={event => callbacks.onToggleTool(entry.id, event.collapsed ?? !collapsed)}>
+          {!collapsed
+            ? <ToolBody call={entry.call} step={entry} cwd={callbacks.cwd} showRawInput={summary.showRawInput}
+              fullCommand={summary.fullCommand} diffMode={callbacks.prefs.diffMode}
+              summaryTitle={subagent.name} pathExists={checkPathExists} getBlob={callbacks.getBlob}
+              onInspect={callbacks.onInspect} onInspectFile={callbacks.onInspectFile}
+              onOpenSplit={callbacks.onOpenSplit} onRunCommand={callbacks.onRunCommand}
+              onAttachPath={callbacks.onAttachPath} onCopy={callbacks.onCopy} />
+            : <spacer key="lazy" size="none" />}
+        </agent>;
+      }
       const targetInfo = summary.targetKind === 'path' ? parseToolTargetPath(summary.target, callbacks.cwd) : undefined;
       const targetExists = !!targetInfo && checkPathExists(targetInfo.absPath);
       const copyableOutput = extractToolOutputText(entry.call.rawOutput);

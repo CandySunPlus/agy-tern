@@ -2170,6 +2170,13 @@ function renderContextOverlay(ctx: PanelRenderContext): JSX.Element {
               <meter style="bar" size="md" value={contextUsage.percent / 100}
                 thresholds={{ warn: 0.75, bad: 0.9 }}
                 label={`${usage.used.toLocaleString()} / ${usage.size.toLocaleString()} tokens (${contextUsage.percent}%)`} />
+              {contextUsage.percent >= 75 && <text wrap="word">
+                <span s={contextUsage.percent >= 90 ? 'error' : 'warning'}>
+                  {contextUsage.percent >= 90
+                    ? 'Context window is nearly full (>= 90%). Run Compact (/compact) to free space before the next large turn.'
+                    : 'Context window usage is above 75%. Consider running Compact (/compact) soon to keep responses fast.'}
+                </span>
+              </text>}
               <kv items={[
                 { k: 'Used', v: `${usage.used.toLocaleString()} tokens (${contextUsage.percent}%)` },
                 { k: 'Window', v: `${usage.size.toLocaleString()} tokens` },
@@ -2197,6 +2204,15 @@ function renderContextOverlay(ctx: PanelRenderContext): JSX.Element {
               : []),
           ]} />
         </section>
+        {ctx.draftBudget && ctx.draftBudget.entries.length > 0 && <section head="Draft Attachment Token Breakdown">
+          <kv items={[...ctx.draftBudget.entries]
+            .sort((a, b) => b.estimatedTokens - a.estimatedTokens)
+            .slice(0, 12)
+            .map(entry => ({
+              k: `${entry.kind}: ${entry.path}`,
+              v: `~${formatCompactTokens(entry.estimatedTokens)} tokens${entry.capped ? ' (capped)' : ''}`,
+            }))} />
+        </section>}
       </col>
     </scroll>
   </overlay>;

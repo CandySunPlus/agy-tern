@@ -305,6 +305,38 @@ describe('panel renderers & transcript view helpers', () => {
     expect(collapsedLongNode.props.targetKind).toBe('command');
     expect(collapsedLongNode.props.command).toBe(longMultilineCmd);
 
+    const subagentStep: ToolStep = {
+      id: 'tool-subagent-1',
+      type: 'tool',
+      startedAt: 700,
+      endedAt: 900,
+      call: {
+        toolCallId: 'tool-subagent-1',
+        name: 'invoke_subagent',
+        title: 'Invoke subagent',
+        status: 'completed',
+        rawInput: { Role: 'Security Auditor', TypeName: 'research', Model: 'pro', Prompt: 'Audit OAuth boundary' },
+      },
+    };
+    const agentNode = Entry({
+      entry: subagentStep,
+      continued: false,
+      streaming: false,
+      recent: true,
+      callbacks,
+    }) as unknown as {
+      kind: string;
+      props: { name?: string; agent?: string; status?: string; model?: string; stats?: { took?: number } };
+    };
+    expect(agentNode.kind).toBe('agent');
+    expect(agentNode.props).toMatchObject({
+      name: 'Security Auditor',
+      agent: 'research',
+      status: 'done',
+      model: 'pro',
+      stats: { took: 200 },
+    });
+
     const cmdStep: ToolStep = {
       id: 'tool-cmd-1',
       type: 'tool',

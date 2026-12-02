@@ -185,6 +185,7 @@ import {
   type Panel,
 } from './panels';
 import { AGY_MOTION_CSS, COMPOSER_LAYOUT_CSS } from './surface-styles';
+import { countActiveSubagents } from './subagents';
 
 export interface ChatLaunchState {
   draft?: Draft;
@@ -261,6 +262,36 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       lastProgramStatus = next;
       emitProgramStatus(next);
     }
+  }
+
+  const followedSplitKeys = new Set<string>();
+  function followToolInSplit(call: import('@agentclientprotocol/sdk').ToolCallUpdate): void {
+    if (!userPrefs.followEditsInSplit || call.status !== 'completed') return;
+    let targetPath: string | undefined;
+    let targetLine: number | undefined;
+    for (const item of call.content ?? []) {
+      if (item.type === 'diff' && item.path) {
+        const abs = resolve(options.cwd, item.path);
+        if (pathExists(abs)) {
+          targetPath = abs;
+          if (item.oldText != null) {
+            const diff = buildUnifiedDiffHunks(item.oldText, item.newText);
+            targetLine = diff.hunks[0]?.newStart;
+          }
+          break;
+        }
+      }
+    }
+    if (!targetPath) {
+      const img = extractToolImagePaths(call, options.cwd).find(p => pathExists(p));
+      if (img) targetPath = img;
+    }
+    if (!targetPath) return;
+    const dedupeKey = `${call.toolCallId}:${targetPath}`;
+    if (followedSplitKeys.has(dedupeKey)) return;
+    if (followedSplitKeys.size >= 128) followedSplitKeys.clear();
+    followedSplitKeys.add(dedupeKey);
+    void openInTernSplit(options.cwd, targetPath, { mode: 'preview', ...(targetLine ? { line: targetLine } : {}) }).catch(() => {});
   }
 
   let listedSessions: SessionInfo[] = [];
@@ -2360,6 +2391,21 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         case 'plugins': openPanel({ kind: 'plugins' }); return;
         case 'agents': openPanel({ kind: 'agents' }); return;
         case 'remote-control': openPanel({ kind: 'remote-control' }); return;
+        case 'follow': {
+          const arg = args.trim().toLowerCase();
+          const next = arg === 'on' || arg === 'true' || arg === '1'
+            ? true
+            : (arg === 'off' || arg === 'false' || arg === '0')
+              ? false
+              : !userPrefs.followEditsInSplit;
+          updatePrefs({ followEditsInSplit: next });
+          closePanel();
+          showToast(
+            next ? 'Live Follow Split enabled' : 'Live Follow Split disabled',
+            next ? 'Modified files and image artifacts will open in a Tern preview split' : undefined,
+          );
+          return;
+        }
         case 'agy': handoffToOfficialAgy('Opened official agy CLI via /agy'); return;
         case 'effort': {
           const option = thinkingOption(metadata.configOptions);
@@ -3542,6 +3588,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             }} />}
         </col>}
     </>;
+    const activeSubagentCount = countActiveSubagents(conv.entries);
     const canSendQueueHead = !busy && !permission && !changingConfig && !sessionOperation && !authBusy && !!agent && !disconnected;
     const canSendExternal = Boolean(agent && !disconnected && !authBusy && !permissions.length && !changingConfig && !sessionOperation);
     const view: Renderable = {
@@ -3578,6 +3625,9 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 <shimmer mode="kitt" text={liveTaskLabel} />
                 {streamRate !== undefined && <rate key="stream-rate" value={streamRate} unit="ch/s" />}
                 <elapsed age={hudAgeMs} />
+                {activeSubagentCount > 0 && <badge key="subagents-badge" tone="info">
+                  {`${activeSubagentCount} subagent${activeSubagentCount === 1 ? '' : 's'}`}
+                </badge>}
                 {hudInspectTarget && <button size="sm" variant="quiet" onClick={() => openPanel({ kind: 'task-inspect', ...hudInspectTarget })}>Live output</button>}
                 <button size="sm" variant="quiet" onClick={() => openPanel({ kind: 'tasks' })}>{sessionProcs.length ? `Tasks (${sessionProcs.length})` : 'Tasks'}</button>
                 {busy
@@ -3886,6 +3936,15 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                     ],
                   )}
                   onClick={openUsageModal} />}
+                {showComposerBar && contextUsage && contextUsage.percent >= 75 && !busy && agent && !disconnected && !permission && (
+                  <button key="compact-advisor" size="sm"
+                    variant={contextUsage.percent >= 90 ? 'danger' : 'quiet'}
+                    icon="context"
+                    title={`Context window at ${contextUsage.percent}%: click to run /compact`}
+                    onClick={() => submitPrompt('/compact')}>
+                    Compact
+                  </button>
+                )}
                 {showComposerBar && <button key="usage" size="sm" variant="quiet" icon={contextUsage ? undefined : 'context'}
                   disabled={(!!permission || authBusy) && 'Finish current prompt'}
                   title="Check quota & usage (/usage)"
@@ -4014,6 +4073,13 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 ],
               )}
               onClick={() => { if (!permission && !authBusy) openPanel({ kind: 'agents' }); }} />}
+            {userPrefs.followEditsInSplit && <seg key="follow" side="right" priority={4} icon="split" tone="accent"
+              text="Follow"
+              title="Live Follow Split active (click or type /follow to toggle off)"
+              onClick={() => {
+                updatePrefs({ followEditsInSplit: false });
+                showToast('Live Follow Split disabled');
+              }} />}
             {sessionDiffCount > 0 && <seg key="changes" side="right" priority={8} icon="diff" tone="accent"
               text={`Changes (${sessionDiffCount})`}
               title={`Inspect ${sessionDiffCount} session edit${sessionDiffCount === 1 ? '' : 's'} (/changes)`}
@@ -4192,6 +4258,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
             refreshLiveProcesses();
             syncTaskPolling(panel);
+            if (!replayCoordinator.isReplaying && userPrefs.followEditsInSplit) {
+              const updatedCall = conv.getTool(update.toolCallId)?.call;
+              if (updatedCall) followToolInSplit(updatedCall);
+            }
           }
           if (busy && !replayCoordinator.isReplaying && userPrefs.autoPreviewMedia && !panel && !permissions.length) {
             if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
