@@ -192,6 +192,13 @@ import {
   type Panel,
 } from './panels';
 import { AGY_MOTION_CSS, COMPOSER_LAYOUT_CSS } from './surface-styles';
+import {
+  ApprovalToolCard,
+  QueuedPromptsList,
+  SessionTabsBar,
+  WelcomeEmptyState,
+  WorkingHudRow,
+} from './ui-dock';
 import { countActiveSubagents } from './subagents';
 import { WorkspaceProfilesStore, type WorkspaceProfile } from './workspace-profiles';
 
@@ -3875,52 +3882,35 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         </row>
       </row>}
       {visibleEntries.length ? visibleEntries.map(renderEntryNode) :
-        <col key="empty-wrap" {...(useNativeChat ? ({ chatPart: 'welcome' } as Record<string, unknown>) : {})} gap={layout.compactEmpty ? 'sm' : 'md'} align="center">
-          {!agent && !disconnected && <row key="startup-progress" gap="sm" align="center">
-            <spinner style="orbit" />
-            <shimmer mode="classic" text={startupStageLabel(connectionStage)} />
-            <elapsed age={hudAgeMs} />
-          </row>}
-          {!layout.compactEmpty && antigravityLogoBlob && <avatar key="agy-brand" role="agy.brand.avatar" variant="square" size="lg" blob={antigravityLogoBlob} text="AG" seed="antigravity" title="Antigravity (agy acp)" />}
-          <empty icon={layout.compactEmpty ? undefined : antigravityLogoBlob ? '' : 'tern'} title={agent ? 'Ask Antigravity about this project' : disconnected ? 'Antigravity is unavailable' : 'Connecting to Antigravity'}
-            text={layout.compactEmpty ? (agent ? 'Use / for commands or @ for files & dirs.' : disconnected ? 'Open /account to sign in.' : startupStageLabel(connectionStage)) : (agent ? 'Type / for commands or @ to attach files, directories, and images (including gitignored entries). Thoughts, diffs, and one-time approvals appear here.' :
-              disconnected ? 'Open /account to sign in, or Quit to return to your shell.' : 'Initializing ACP subprocess, verifying shared agy authentication, and opening session...')} />
-          {agent && !disconnected && !permission && rowsNow >= 20 && <suggestions variant="chips"
-            items={[
-              { id: 'explain', text: 'Summarize this project structure', icon: 'compass' },
-              { id: 'changes', text: 'Review /changes', icon: 'diff' },
-              { id: 'settings', text: 'Open /settings', icon: 'settings' },
-              { id: 'sessions', text: 'Open /sessions', icon: 'history' },
-            ]}
-            onActivate={event => {
-              if (event.item === 'settings') openPanel({ kind: 'settings' });
-              else if (event.item === 'sessions') openPanel({ kind: 'sessions' });
-              else if (event.item === 'changes') openPanel({ kind: 'changes' });
-              else if (event.item === 'explain') submitPrompt('Summarize this project structure.');
-            }} />}
-        </col>}
+        <WelcomeEmptyState
+          useNativeChat={useNativeChat}
+          compactEmpty={layout.compactEmpty}
+          agent={agent}
+          disconnected={disconnected}
+          permission={permission}
+          connectionLabel={startupStageLabel(connectionStage)}
+          hudAgeMs={hudAgeMs}
+          antigravityLogoBlob={antigravityLogoBlob}
+          rowsNow={rowsNow}
+          onOpenSettings={() => openPanel({ kind: 'settings' })}
+          onOpenSessions={() => openPanel({ kind: 'sessions' })}
+          onOpenChanges={() => openPanel({ kind: 'changes' })}
+          onSubmitExplain={() => submitPrompt('Summarize this project structure.')}
+        />}
     </>;
     const activeSubagentCount = countActiveSubagents(conv.entries);
     const canSendQueueHead = !busy && !permission && !changingConfig && !sessionOperation && !authBusy && !!agent && !disconnected;
     const canSendExternal = Boolean(agent && !disconnected && !authBusy && !permissions.length && !changingConfig && !sessionOperation);
     const view: Renderable = {
       main: <col>
-        {userPrefs.showSessionTabs && openSessionTabs.length > 1 && rowsNow >= 18 && <row key="session-tabs" role="agy.tabs" gap="xs" align="center" wrap>
-          {openSessionTabs.map((tabId, idx) => {
-            const active = tabId === sid;
-            const label = sessionTitle(tabId);
-            const short = label.length > 20 ? `${label.slice(0, 17)}...` : label;
-            return <button key={`tab-${tabId}`} size="sm" variant={active ? 'default' : 'quiet'}
-              icon={active ? 'chat' : undefined}
-              title={`Switch to session "${label}" (Alt+${idx + 1} / Ctrl+Tab)`}
-              onClick={() => switchSessionTab(tabId)}>
-              {`${idx + 1}. ${short}`}
-            </button>;
-          })}
-          <button key="tab-new" size="sm" variant="quiet" icon="plus" title="Start new session (/new)"
-            disabled={(busy || !!permission || !!sessionOperation || !agent || disconnected) && 'Wait until current turn finishes'}
-            onClick={newConversation}>New</button>
-        </row>}
+        {userPrefs.showSessionTabs && openSessionTabs.length > 1 && rowsNow >= 18 && <SessionTabsBar
+          openSessionTabs={openSessionTabs}
+          activeSessionId={sid}
+          sessionTitle={sessionTitle}
+          canCreateNew={!(busy || !!permission || !!sessionOperation || !agent || disconnected)}
+          onSwitchTab={switchSessionTab}
+          onNewConversation={newConversation}
+        />}
         {useNativeChat
           ? <col key="conversation" role="agy.conversation" gap="md" aria="Conversation">{transcriptBody}</col>
           : <scroll key="conversation" role="agy.conversation" bar="always" stick={visibleEntries.length ? 'end' : undefined}
@@ -3930,78 +3920,59 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       </col>,
       dock: <col align="center" gap="none">
         <col key="shell" role="agy.dock.center" max={{ w: '92ch' }} gap="xs">
-          {showHud && <row key="hud" role="omp.working" {...({ chatPart: 'working' } as Record<string, unknown>)} justify="between" align="center" gap="sm" wrap>
-            <row gap="sm" align="center" wrap>
-              {(busy || activeTools.length > 0 || sessionProcs.length > 0) ? <row key="live-turn" gap="sm" align="center">
-                <spinner style="starburst" />
-                <shimmer mode="kitt" text={liveTaskLabel} />
-                {streamRate !== undefined && <rate key="stream-rate" value={streamRate} unit="ch/s" />}
-                <elapsed age={hudAgeMs} />
-                {activeSubagentCount > 0 && <badge key="subagents-badge" tone="info">
-                  {`${activeSubagentCount} subagent${activeSubagentCount === 1 ? '' : 's'}`}
-                </badge>}
-                {hudInspectTarget && <button size="sm" variant="quiet" onClick={() => openPanel({ kind: 'task-inspect', ...hudInspectTarget })}>Live output</button>}
-                <button size="sm" variant="quiet" onClick={() => openPanel({ kind: 'tasks' })}>{sessionProcs.length ? `Tasks (${sessionProcs.length})` : 'Tasks'}</button>
-                {busy
-                  ? <button size="sm" variant="danger" disabled={cancelling && 'Cancellation requested'} onClick={stop}>
-                    {cancelling ? 'Stopping...' : 'Stop'}
-                  </button>
-                  : primarySessionProc && <button size="sm" variant="danger" onClick={() => killTaskProcess(primarySessionProc, false)}>
-                    {`Kill PID ${primarySessionProc.pid}`}
-                  </button>}
-              </row> : startupBusy && <row key="startup-hud" gap="sm" align="center">
-                <spinner style="orbit" />
-                <shimmer mode="classic" text={startupLabel} />
-                <elapsed age={hudAgeMs} />
-              </row>}
-              {activePlan && planSummary && <checklist key="plan-hud" mode="hud"
-                note={`${planSummary.done}/${planSummary.total}`}
-                phases={[{ title: 'Tasks', items: activePlan.entries.map((item, index) => ({
-                  id: String(index), text: item.content,
-                  status: item.status === 'in_progress' ? 'active' : item.status === 'completed' ? 'done' : 'pending',
-                })) }]} />}
-            </row>
-            {!showComposerBar && contextUsage && <meter key="context" style="bar" size="sm"
-              value={contextUsage.percent / 100}
-              thresholds={{ warn: 0.75, bad: 0.9 }}
-              label={contextUsage.summary}
-              title={`Session context: ${metadata.usage?.used.toLocaleString()} / ${metadata.usage?.size.toLocaleString()} tokens (click for /usage)`}
-              hovercard={cachedHoverKv(
-                'hud-context',
-                `${metadata.usage?.used ?? ''}|${metadata.usage?.size ?? ''}|${metadata.usage?.cost?.amount ?? ''}|${metadata.usage?.cost?.currency ?? ''}|${metadata.tier?.name ?? ''}`,
-                () => [
-                  { k: 'Context used', v: `${metadata.usage?.used.toLocaleString()} tokens` },
-                  { k: 'Window', v: `${metadata.usage?.size.toLocaleString()} tokens` },
-                  ...(metadata.usage?.cost ? [{ k: 'Session cost', v: `${metadata.usage.cost.amount} ${metadata.usage.cost.currency}` }] : []),
-                  ...(metadata.tier ? [{ k: 'Subscription tier', v: metadata.tier.name }] : []),
-                  { k: 'Action', v: 'Click to open /usage' },
-                ],
-              )}
-              onClick={() => { if (agent && !disconnected && !permission) openPanel({ kind: 'report', report: 'usage' }); }} />}
-          </row>}
-          {permission && approvalCall && approvalSummary && <tool key={`approval-${permission.id}`}
-            title={approvalSummary.title}
-            name={approvalSummary.name}
-            target={approvalSummary.target}
-            targetKind={approvalSummary.targetKind}
-            status="ask" note="Approval required">
-            <text>Choose a one-time permission for this tool. Tab selects a choice; Ctrl+Y allows, Ctrl+N denies. Enter never approves.</text>
-            <scroll bar="always" max={{ h: layout.approvalBodyMaxH }}>
-              <ToolBody call={approvalCall} cwd={options.cwd} showRawInput={approvalSummary.showRawInput}
-                fullCommand={approvalSummary.fullCommand} diffMode={userPrefs.diffMode}
-                pathExists={pathExists} getBlob={blobForImage} onInspect={openInspect}
-                onOpenSplit={openSplit} onCopy={entryCallbacks.onCopy} />
-            </scroll>
-            <buttons variant="toolbar" label="One-time permission choices">
-              {offered.map(option => <button key={option.optionId} on={option === selectedChoice}
-                variant={option === selectedChoice && option.kind === 'allow_once' ? 'primary' : 'default'}
-                keys={option === selectedChoice ? ['ctrl', option.kind === 'allow_once' ? 'y' : 'n'] : undefined}
-                onClick={() => answer(permission, option.optionId)}>{option.name}</button>)}
-              {!firstDeny && <button keys={['ctrl', 'n']} onClick={() => answer(permission, null)}>Cancel request</button>}
-            </buttons>
-            {permissions.length > 1 && <text wrap="char"><span s="muted">Queued: {permissions.slice(1).map(next =>
-              next.request.toolCall.title ?? next.request.toolCall.toolCallId).join('; ')}</span></text>}
-          </tool>}
+          {showHud && <WorkingHudRow
+            busy={busy}
+            cancelling={cancelling}
+            startupBusy={startupBusy}
+            startupLabel={startupLabel}
+            activeToolsCount={activeTools.length}
+            sessionProcs={sessionProcs}
+            primarySessionProc={primarySessionProc}
+            liveTaskLabel={liveTaskLabel}
+            streamRate={streamRate}
+            hudAgeMs={hudAgeMs}
+            activeSubagentCount={activeSubagentCount}
+            hudInspectTarget={hudInspectTarget}
+            activePlan={activePlan}
+            planSummary={planSummary}
+            showComposerBar={showComposerBar}
+            contextUsage={contextUsage}
+            metadata={metadata}
+            contextHovercard={!showComposerBar && contextUsage ? cachedHoverKv(
+              'hud-context',
+              `${metadata.usage?.used ?? ''}|${metadata.usage?.size ?? ''}|${metadata.usage?.cost?.amount ?? ''}|${metadata.usage?.cost?.currency ?? ''}|${metadata.tier?.name ?? ''}`,
+              () => [
+                { k: 'Context used', v: `${metadata.usage?.used.toLocaleString()} tokens` },
+                { k: 'Window', v: `${metadata.usage?.size.toLocaleString()} tokens` },
+                ...(metadata.usage?.cost ? [{ k: 'Session cost', v: `${metadata.usage.cost.amount} ${metadata.usage.cost.currency}` }] : []),
+                ...(metadata.tier ? [{ k: 'Subscription tier', v: metadata.tier.name }] : []),
+                { k: 'Action', v: 'Click to open /usage' },
+              ],
+            ) : undefined}
+            onInspectTask={target => openPanel({ kind: 'task-inspect', ...target })}
+            onOpenTasks={() => openPanel({ kind: 'tasks' })}
+            onStop={stop}
+            onKillProcess={proc => killTaskProcess(proc, false)}
+            onOpenUsage={() => { if (agent && !disconnected && !permission) openPanel({ kind: 'report', report: 'usage' }); }}
+          />}
+          {permission && approvalCall && approvalSummary && <ApprovalToolCard
+            permission={permission}
+            permissions={permissions}
+            approvalCall={approvalCall}
+            approvalSummary={approvalSummary}
+            cwd={options.cwd}
+            diffMode={userPrefs.diffMode}
+            layout={layout}
+            offered={offered}
+            selectedChoice={selectedChoice}
+            firstDeny={firstDeny}
+            pathExists={pathExists}
+            getBlob={blobForImage}
+            onInspect={openInspect}
+            onOpenSplit={openSplit}
+            onCopy={entryCallbacks.onCopy}
+            onAnswer={answer}
+          />}
           {suggestions.length > 0 && <list key="commands" selected={`dock.shell.commands.row-${selectedCommand}`} max={{ lines: layout.dockPopupMaxLines }}>
             {suggestions.map((command, index) => <item key={`row-${index}`} label={`/${command.name}`}
               detail={command.description} value={command.hint ? 'Arguments' : command.local ? 'Panel' : 'agy'}
@@ -4026,43 +3997,26 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 onClick={() => attachFile(entry)} />;
             })}
           </list>}
-          {st.queuedPrompts.length > 0 && <col key="queue" role="omp.queue" {...({ chatPart: 'queue' } as Record<string, unknown>)} gap="xs">
-            {st.queuedPrompts.map((item, idx) => {
-              const label = item.text.trim().replace(/\s+/g, ' ');
-              const preview = label.length > 64 ? `${label.slice(0, 61)}...` : (label || `${item.images.length} image(s)`);
-              const metaParts = [
-                ...(item.files.length ? [`${item.files.length} file${item.files.length === 1 ? '' : 's'}`] : []),
-                ...(item.dirs.length ? [`${item.dirs.length} dir${item.dirs.length === 1 ? '' : 's'}`] : []),
-                ...(item.images.length ? [`${item.images.length} image${item.images.length === 1 ? '' : 's'}`] : []),
-              ];
-              return <row key={item.id} role="omp.queue.item" justify="between" align="center" gap="sm">
-                <text wrap="char">
-                  <span s="accent">Queued #{idx + 1}</span>
-                  <span>: {preview}</span>
-                  {metaParts.length > 0 && <span s="muted"> ({metaParts.join(', ')})</span>}
-                </text>
-                <row gap="xs">
-                  {idx === 0 && canSendQueueHead && <button size="sm" variant="primary" onClick={() => {
-                    const next = stateManager.pullQueuedAt(0);
-                    if (!next) return;
-                    submitPrompt(formatPromptWithAttachments(next.text, next.files, next.dirs), next.images, next.files, next.dirs);
-                  }}>Send</button>}
-                  <button size="sm" variant="quiet" onClick={() => {
-                    const pulled = stateManager.pullQueuedAt(idx);
-                    if (!pulled) return;
-                    render();
-                    surface?.focus(DOCK_DRAFT_ID);
-                  }}>Edit</button>
-                  <button size="sm" variant="quiet" onClick={() => {
-                    stateManager.dropQueuedAt(idx);
-                    render();
-                  }}>Drop</button>
-                  {idx === 0 && st.queuedPrompts.length > 1 && <button size="sm" variant="quiet"
-                    onClick={() => openPanel({ kind: 'queue' })}>Manage</button>}
-                </row>
-              </row>;
-            })}
-          </col>}
+          {st.queuedPrompts.length > 0 && <QueuedPromptsList
+            queuedPrompts={st.queuedPrompts}
+            canSendQueueHead={canSendQueueHead}
+            onSendHead={() => {
+              const next = stateManager.pullQueuedAt(0);
+              if (!next) return;
+              submitPrompt(formatPromptWithAttachments(next.text, next.files, next.dirs), next.images, next.files, next.dirs);
+            }}
+            onEditAt={idx => {
+              const pulled = stateManager.pullQueuedAt(idx);
+              if (!pulled) return;
+              render();
+              surface?.focus(DOCK_DRAFT_ID);
+            }}
+            onDropAt={idx => {
+              stateManager.dropQueuedAt(idx);
+              render();
+            }}
+            onManage={() => openPanel({ kind: 'queue' })}
+          />}
           <col key="composer" role="omp.editor" {...({ composerPart: 'composer', foldUnfocused: false } as Record<string, unknown>)} tone={busy ? 'pending' : undefined} gap="xs">
             {rowsNow >= 16 && <row key="ctx" role="agy.composer.context" justify="between" align="center" gap="sm">
               <button size="sm" variant="quiet" icon="folder"

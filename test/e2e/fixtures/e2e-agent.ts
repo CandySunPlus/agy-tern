@@ -1033,6 +1033,46 @@ const connection = agent({ name: 'e2e-protocol-fixture' })
         await sleepAbortable(delayMs);
       }
       return { stopReason: activeTurnCancelled ? 'cancelled' : 'end_turn' };
+    } else if (command === 'cockpit-demo') {
+      await notify({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'sub-1',
+        title: 'invoke_subagent',
+        kind: 'other',
+        status: 'in_progress',
+        rawInput: { TypeName: 'research', Role: 'Codebase Researcher', Prompt: 'Audit output parser' },
+      });
+      await notify({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'sub-1',
+        status: 'completed',
+        rawOutput: { summary: 'Audit complete', findings: 0, ok: true },
+      });
+      await notify({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'stack-1',
+        title: 'Run tests',
+        kind: 'execute',
+        status: 'failed',
+        rawInput: { command: 'bun test' },
+        rawOutput: {
+          stderr: [
+            'TypeError: Cannot read properties of undefined (reading "token")',
+            '    at validateSession (src/app.ts:1:1)',
+            '    at runCheck (node:internal/process/task_queues:95:5)',
+          ].join('\n'),
+        },
+      });
+      await notify({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'json-1',
+        title: 'Fetch config',
+        kind: 'read',
+        status: 'completed',
+        rawOutput: { service: 'agy-tern', version: '1.0.0', checks: ['ok', 'ready'] },
+      });
+      await text('# Cockpit Verification Plan\n\nDev preview running at http://localhost:5173/dashboard.\n\nReview this plan and add margin comments for any required follow-up edits.');
+      return { stopReason: 'end_turn' };
     } else if (command === '/help') {
       await text(`Local fixture commands: ${availableCommands.map(entry => `/${entry.name}`).join(', ')}`);
     } else if (command === '/model') {

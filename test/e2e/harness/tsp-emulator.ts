@@ -32,7 +32,7 @@ import {
   type WireNode,
 } from '@stencil-hq/tern';
 
-export const VALID_KINDS: ReadonlySet<string> = new Set<string>(KINDS);
+export const VALID_KINDS: ReadonlySet<string> = new Set<string>([...KINDS, 'doc', 'web']);
 
 export const VALID_TONES: ReadonlySet<string> = new Set<string>([
   'neutral',
@@ -2075,6 +2075,16 @@ export class TspHarness {
     if (patch.on !== undefined) ev['on'] = patch.on;
     if (patch.values !== undefined) ev['values'] = patch.values as Json;
     this.sendTspEvent(ev);
+  }
+
+  sendPromptEvent(id: string, text: string, sf?: string): void {
+    const resolvedSf = sf ?? this.resolveSurface()?.id ?? 's1';
+    this.sendTspEvent({ ev: 'send', sf: resolvedSf, id, text });
+  }
+
+  sendRawSurfaceEvent(payload: Record<string, Json>, sf?: string): void {
+    const resolvedSf = sf ?? this.resolveSurface()?.id ?? 's1';
+    this.sendTspEvent({ sf: resolvedSf, ...payload });
   }
 
   sendEdit(id: string, from: number, to: number, text: string, cursor: number, len?: number, sf?: string): void {

@@ -51,14 +51,17 @@ export function parseSubagentToolStep(step: ToolStep): SubagentCardInfo | undefi
   const input = asRecord(step.call.rawInput);
 
   const isSubagentTool = SUBAGENT_TOOL_NAMES.has(rawName) ||
+    SUBAGENT_TOOL_NAMES.has(titleLower) ||
     rawName.endsWith(':invoke_subagent') ||
     rawName.endsWith('.invoke_subagent') ||
-    (rawName === 'swarm' && firstText(input, ['action'])?.toLowerCase() === 'add') ||
+    titleLower.endsWith(':invoke_subagent') ||
+    titleLower.endsWith('.invoke_subagent') ||
+    ((rawName === 'swarm' || titleLower === 'swarm') && firstText(input, ['action'])?.toLowerCase() === 'add') ||
     titleLower.startsWith('invoke subagent') ||
     titleLower.startsWith('subagent:');
 
   if (!isSubagentTool) return undefined;
-  if (rawName === 'swarm') {
+  if (rawName === 'swarm' || titleLower === 'swarm') {
     const action = firstText(input, ['action'])?.toLowerCase();
     if (action && action !== 'add') return undefined;
   }
