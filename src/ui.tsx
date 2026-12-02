@@ -64,7 +64,8 @@ import {
   createDocReviewState,
   type DocReviewState,
 } from './doc-review';
-import { emitProgramStatus, openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention, startAgyMicServe, type ManagedMicServe, type ProgramStatusState } from './tern-window';
+import { emitProgramStatus, openAgyTernInTernPane, openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention, startAgyMicServe, type ManagedMicServe, type ProgramStatusState } from './tern-window';
+import { createGitWorktree, listGitWorktrees, removeGitWorktree, type GitWorktreeEntry } from './worktrees';
 import {
   DEFAULT_MODEL_ID,
   DEFAULT_PREFS,
@@ -374,6 +375,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   const prefsStore = new PrefsStore();
   const templatesStore = new PromptTemplatesStore(options.cwd);
   let templatesList: PromptTemplate[] = [];
+  let worktreesList: GitWorktreeEntry[] = [];
+  let worktreesLoading = false;
   const loadedPrefs = prefsStore.loadSync();
   let userPrefs: UserPrefs = {
     ...loadedPrefs,
@@ -1215,6 +1218,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     if (current.kind === 'template-save') return { kind: 'templates' };
     if (current.kind === 'mcp-add') return { kind: 'mcp' };
     if (current.kind === 'plugin-install' || current.kind === 'plugin-import') return { kind: 'plugins' };
+    if (current.kind === 'worktree-new') return { kind: 'worktrees' };
     if (current.kind === 'account-switch') return { kind: 'account' };
     if ((current.kind === 'permissions' || current.kind === 'account' || current.kind === 'config') && settingsChildPanel) {
       return { kind: 'settings' };
@@ -1854,6 +1858,83 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     });
   }
 
+  function refreshWorktrees(): void {
+    worktreesLoading = true;
+    render();
+    void listGitWorktrees(options.cwd).then(list => {
+      if (quitting) return;
+      worktreesList = list;
+      worktreesLoading = false;
+      render();
+    }).catch(err => {
+      if (quitting) return;
+      worktreesList = [];
+      worktreesLoading = false;
+      panelError = err instanceof Error ? err.message : String(err);
+      render();
+    });
+  }
+
+  function openWorktreePane(worktreePath: string, mode: 'tab' | 'right'): void {
+    void openAgyTernInTernPane(worktreePath, {
+      mode,
+      nativeChat: (launch?.surfaceMode ?? userPrefs.surfaceMode) === 'native-chat',
+    }).then(res => {
+      if (quitting) return;
+      if (res.ok) {
+        closePanel();
+        showToast(mode === 'tab' ? 'Opened worktree in Tern tab' : 'Opened worktree in Tern split', basename(worktreePath));
+      } else {
+        showToast('Could not launch worktree pane', res.error ?? 'Unknown error');
+      }
+    });
+  }
+
+  function createAndLaunchWorktree(branch: string, mode: 'tab' | 'right'): void {
+    const cleanBranch = branch.trim();
+    if (!cleanBranch) return;
+    worktreesLoading = true;
+    panelError = '';
+    render();
+    void createGitWorktree(options.cwd, cleanBranch).then(created => {
+      if (quitting) return;
+      worktreesLoading = false;
+      showToast(created.reusedBranch ? 'Attached existing branch worktree' : 'Created git worktree', `${created.branch} -> ${basename(created.path)}`);
+      openWorktreePane(created.path, mode);
+      refreshWorktrees();
+    }).catch(err => {
+      if (quitting) return;
+      worktreesLoading = false;
+      panelError = err instanceof Error ? err.message : String(err);
+      render();
+    });
+  }
+
+  function confirmRemoveWorktree(entry: GitWorktreeEntry): void {
+    openPanel({
+      kind: 'confirm',
+      title: `Remove worktree ${entry.branch ?? basename(entry.path)}?`,
+      detail: `Runs git worktree remove for ${entry.path}. Uncommitted edits inside that worktree are preserved unless forced.`,
+      actionLabel: 'Remove worktree',
+      returnTo: { kind: 'worktrees' },
+      onConfirm: () => {
+        openPanel({ kind: 'worktrees' });
+        worktreesLoading = true;
+        render();
+        void removeGitWorktree(options.cwd, entry.path).then(() => {
+          if (quitting) return;
+          showToast('Removed git worktree', entry.branch ?? basename(entry.path));
+          refreshWorktrees();
+        }).catch(err => {
+          if (quitting) return;
+          worktreesLoading = false;
+          panelError = err instanceof Error ? err.message : String(err);
+          render();
+        });
+      },
+    });
+  }
+
   function setWorkspaceEntries(entries: WorkspaceEntry[]): void {
     workspaceEntries = entries;
     workspaceEntriesVersion++;
@@ -2295,11 +2376,12 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     render();
     const needsCustomFocus = next.kind === 'rename' || next.kind === 'template-save' ||
       next.kind === 'mcp-add' || next.kind === 'plugin-install' || next.kind === 'plugin-import' ||
+      next.kind === 'worktree-new' ||
       (next.kind === 'config' && metadata.configOptions.find(candidate => candidate.id === next.id)?.type === 'boolean');
     const isPickerPanel = next.kind === 'commands' || next.kind === 'config' || next.kind === 'sessions' ||
       next.kind === 'changes' || next.kind === 'find' || next.kind === 'turns' || next.kind === 'queue' ||
       next.kind === 'tasks' || next.kind === 'mcp' || next.kind === 'plugins' ||
-      next.kind === 'agents' || next.kind === 'templates';
+      next.kind === 'agents' || next.kind === 'templates' || next.kind === 'worktrees';
     const followUpFocus = next.kind === 'followup' ? followUpFocusTarget(followUpState) : null;
     const targetFocus = next.kind === 'settings' ? 'layer.prefs'
       : isPickerPanel && !needsCustomFocus ? 'layer.picker'
@@ -2312,6 +2394,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     if (next.kind === 'remote-control') loadRemoteControlStatus();
     if (next.kind === 'mcp' || next.kind === 'plugins' || next.kind === 'agents') loadExtensions(next.kind);
     if (next.kind === 'templates') loadTemplates();
+    if (next.kind === 'worktrees') refreshWorktrees();
     if (next.kind === 'sessions' && agent?.capabilities.listSessions) {
       if (sessionsPrefetchInFlight) {
         sessionsLoading = true;
@@ -2574,6 +2657,32 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             return;
           }
           openDocReview('Latest Antigravity response', latestAgent.text);
+          return;
+        }
+        case 'worktree': {
+          const trimmed = args.trim();
+          const newMatch = /^(?:new|add)\s+(.+)$/i.exec(trimmed);
+          if (newMatch) {
+            createAndLaunchWorktree(newMatch[1]!, 'tab');
+            return;
+          }
+          const removeMatch = /^(?:remove|rm)\s+(.+)$/i.exec(trimmed);
+          if (removeMatch) {
+            const target = removeMatch[1]!.trim();
+            void listGitWorktrees(options.cwd).then(list => {
+              if (quitting) return;
+              const match = list.find(w => w.branch === target || w.path === resolve(options.cwd, target) || basename(w.path) === target);
+              if (!match) {
+                showToast('Worktree not found', target);
+                return;
+              }
+              confirmRemoveWorktree(match);
+            }).catch(err => {
+              if (!quitting) showToast('Git worktree error', err instanceof Error ? err.message : String(err));
+            });
+            return;
+          }
+          openPanel({ kind: 'worktrees' });
           return;
         }
         case 'mic': {
@@ -3023,7 +3132,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
 
   function panelChoices(): Choice[] {
     if (!panel || panel.kind === 'report' || panel.kind === 'changes' || panel.kind === 'find' || panel.kind === 'inspect' ||
-      panel.kind === 'doc-review' || panel.kind === 'commands' || panel.kind === 'mcp' || panel.kind === 'plugins' || panel.kind === 'agents' ||
+      panel.kind === 'doc-review' || panel.kind === 'worktrees' || panel.kind === 'commands' || panel.kind === 'mcp' || panel.kind === 'plugins' || panel.kind === 'agents' ||
       panel.kind === 'templates' || panel.kind === 'sessions' || panel.kind === 'settings') return [];
     let choices: Choice[];
     if (panel.kind === 'account' || panel.kind === 'account-switch') {
@@ -3088,6 +3197,16 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         { label: 'Import plugins', detail: 'Runs `agy plugin import <source>` (e.g. claude, gemini, or a directory).',
           disabled: !panelDraft.text.trim() || extLoading, choose: () => runImportPlugins(panelDraft.text) },
         { label: 'Cancel', detail: 'Return to plugins.', choose: () => openPanel({ kind: 'plugins' }) },
+      ];
+    }
+    if (panel.kind === 'worktree-new') {
+      const branch = panelDraft.text.trim();
+      return [
+        { label: 'Create worktree & open Tern tab', detail: 'Creates a sibling git worktree and launches agy-tern in a new Tern tab.',
+          disabled: !branch || worktreesLoading, choose: () => createAndLaunchWorktree(branch, 'tab') },
+        { label: 'Create worktree & open Tern split', detail: 'Creates a sibling git worktree and launches agy-tern side-by-side.',
+          disabled: !branch || worktreesLoading, choose: () => createAndLaunchWorktree(branch, 'right') },
+        { label: 'Cancel', detail: 'Return to worktree list.', choose: () => openPanel({ kind: 'worktrees' }) },
       ];
     }
     if (panel.kind === 'confirm') {
@@ -3480,6 +3599,12 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       onOpenDocReview: openDocReview,
       onApplyDocEvent: applyDocEvent,
       onSendDocReview: sendDocReview,
+      worktrees: worktreesList,
+      worktreesLoading,
+      onRefreshWorktrees: refreshWorktrees,
+      onCreateWorktree: createAndLaunchWorktree,
+      onOpenWorktreePane: openWorktreePane,
+      onRemoveWorktree: confirmRemoveWorktree,
     });
   }
 
@@ -4922,7 +5047,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         }
         const configOpt = current.kind === 'config' ? metadata.configOptions.find(candidate => candidate.id === current.id) : undefined;
         if (current.kind === 'commands' || current.kind === 'mcp' || current.kind === 'plugins' || current.kind === 'agents' ||
-          current.kind === 'templates' || current.kind === 'find' || current.kind === 'turns' || current.kind === 'queue' ||
+          current.kind === 'templates' || current.kind === 'worktrees' || current.kind === 'find' || current.kind === 'turns' || current.kind === 'queue' ||
           current.kind === 'tasks' || current.kind === 'changes' || current.kind === 'sessions' ||
           (current.kind === 'config' && configOpt?.type === 'select')) {
           let tabIds: string[] = [];
@@ -4969,6 +5094,15 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
               stateManager.getActive().draft = { text: tpl.text, cursor: tpl.text.length };
               render();
               surface?.focus(DOCK_DRAFT_ID);
+            };
+          } else if (current.kind === 'worktrees') {
+            tabIds = ['all'];
+            const needle = panelDraft.text.trim().toLowerCase();
+            const matches = worktreesList.filter(w => !needle || `${w.branch ?? ''} ${w.path} ${w.head}`.toLowerCase().includes(needle));
+            visibleIds = matches.map(w => w.path);
+            activate = chosenId => {
+              const entry = matches.find(w => w.path === chosenId);
+              if (entry) openWorktreePane(entry.path, 'tab');
             };
           } else if (current.kind === 'find') {
             tabIds = ['all', 'message', 'tool', 'thought'];
@@ -5286,7 +5420,20 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       await sessionTask;
       await authTask;
     } finally {
-      try { await session?.close(); }
+      try {
+        if (surface && !surface.closed) {
+          const finalOutcome = outcome as NativeChatResult;
+          const handingOff = finalOutcome.kind === 'handoff' || finalOutcome.kind === 'login';
+          const useNativeChat = (launch?.surfaceMode ?? userPrefs.surfaceMode) === 'native-chat';
+          if (handingOff) {
+            surface.suspend();
+            await surface.close({ keep: false });
+          } else if (useNativeChat) {
+            await surface.close({ keep: true });
+          }
+        }
+        await session?.close();
+      }
       finally {
         process.off('SIGTERM', terminate);
         process.off('SIGINT', interrupt);

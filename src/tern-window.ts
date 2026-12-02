@@ -133,6 +133,37 @@ export async function openOfficialAgyInTernSplit(
   return runTernSubcommand(ternPath, args, workdir, '`tern split` timed out.', `${execBin} --sandbox`);
 }
 
+/** Open a parallel `agy-tern` session in a new Tern tab or split pane pointed at a target directory/worktree. */
+export async function openAgyTernInTernPane(
+  targetCwd: string,
+  options: {
+    mode?: 'tab' | 'right' | 'down';
+    agyTernBin?: string;
+    nativeChat?: boolean;
+    block?: string;
+    ternBin?: string;
+  } = {},
+): Promise<TernOpenResult> {
+  const workdir = resolve(targetCwd);
+  if (!existsSync(workdir)) {
+    return { ok: false, error: `Directory not found: ${workdir}` };
+  }
+  const ternPath = options.ternBin ?? Bun.which('tern');
+  if (!ternPath) {
+    return { ok: false, error: '`tern` CLI not found on PATH.' };
+  }
+  const bin = (options.agyTernBin ?? Bun.which('agy-tern') ?? 'agy-tern').trim();
+  if (!bin || bin.startsWith('-') || /[\0-\u001f\u007f]/.test(bin)) {
+    return { ok: false, error: `Invalid agy-tern binary: ${bin || '(empty)'}` };
+  }
+  const launchCmd = [bin, ...(options.nativeChat ? ['--native-chat'] : []), '--cwd', workdir];
+  const mode = options.mode ?? 'tab';
+  const args = mode === 'tab'
+    ? ['new', 'tab', '--cwd', workdir, '--', ...launchCmd]
+    : ['split', options.block?.trim() || process.env.TERN_PANE?.trim() || '@focused', mode, '--cwd', workdir, '--', ...launchCmd];
+  return runTernSubcommand(ternPath, args, workdir, '`tern` launch timed out.', workdir);
+}
+
 export interface ManagedMicServe {
   readonly addr: string;
   readonly pid?: number;

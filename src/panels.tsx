@@ -19,6 +19,7 @@ import { formatAccountSnapshot } from './ui-session-helpers';
 import type { WorkspaceProfile } from './workspace-profiles';
 import { isAllowedWebPreviewUrl } from './output-parser';
 import { isMarkdownFilePath, type DocReviewState } from './doc-review';
+import type { GitWorktreeEntry } from './worktrees';
 import { TernDoc, TernWeb } from './tern-elements';
 import {
   DEFAULT_MODEL_ID,
@@ -117,6 +118,8 @@ export type Panel =
   | { kind: 'context' }
   | { kind: 'remote-control' }
   | { kind: 'profile' }
+  | { kind: 'worktrees' }
+  | { kind: 'worktree-new' }
   | { kind: 'confirm'; title: string; detail: string; actionLabel: string; returnTo?: Panel; onConfirm(): void }
   | { kind: 'inspect'; title: string; subtitle?: string; item: InspectTarget }
   | { kind: 'doc-review' }
@@ -288,6 +291,12 @@ export interface PanelRenderContext {
   onOpenDocReview?(title: string, text: string, sourcePath?: string): void;
   onApplyDocEvent?(raw: Readonly<Record<string, unknown>>): void;
   onSendDocReview?(mode: 'send' | 'draft'): void;
+  worktrees?: readonly GitWorktreeEntry[];
+  worktreesLoading?: boolean;
+  onRefreshWorktrees?(): void;
+  onCreateWorktree?(branch: string, launchMode: 'tab' | 'right'): void;
+  onOpenWorktreePane?(worktreePath: string, mode: 'tab' | 'right'): void;
+  onRemoveWorktree?(entry: GitWorktreeEntry): void;
 }
 
 function renderPrefsPanel(ctx: PanelRenderContext): JSX.Element {
@@ -2433,11 +2442,80 @@ function renderDocReviewOverlay(ctx: PanelRenderContext): JSX.Element {
   </overlay>;
 }
 
+function renderWorktreesPicker(ctx: PanelRenderContext): JSX.Element {
+  const query = ctx.panelDraft.text.trim().toLowerCase();
+  const list = ctx.worktrees ?? [];
+  const filtered = list.filter(item => !query || `${item.branch ?? ''} ${item.path} ${item.head}`.toLowerCase().includes(query));
+  const order = filtered.map(item => item.path);
+  const selectedPath = order.includes(ctx.pickerSelected) ? ctx.pickerSelected : (order[0] ?? '');
+  const highlighted = filtered.find(item => item.path === selectedPath);
+  const currentRoot = resolve(ctx.options.cwd);
+
+  const items: PickerItem[] = filtered.map(entry => {
+    const isActive = entry.path === currentRoot || currentRoot.startsWith(`${entry.path}/`);
+    return {
+      id: entry.path,
+      label: entry.branch ?? (entry.detached ? `detached@${entry.head.slice(0, 7)}` : basename(entry.path)),
+      detail: entry.path,
+      badges: [
+        ...(isActive ? [{ text: 'Active', tone: 'success' as const }] : []),
+        ...(entry.isMain ? [{ text: 'Main', tone: 'info' as const }] : []),
+        ...(entry.locked ? [{ text: 'Locked', tone: 'warning' as const }] : []),
+        ...(entry.prunable ? [{ text: 'Prunable', tone: 'error' as const }] : []),
+      ],
+      node: 'pv',
+    };
+  });
+
+  const canRemove = Boolean(highlighted && !highlighted.isMain && highlighted.path !== currentRoot && ctx.onRemoveWorktree);
+  return <picker key="picker" size={ctx.rLayout.panelSize} title="Git worktrees (parallel sessions)" icon="branch"
+    subtitle="Launch isolated parallel agy-tern agents per branch without workspace file conflicts"
+    placeholder="Filter worktrees by branch or path..."
+    query={ctx.panelDraft.text} cursor={ctx.panelDraft.cursor} onEdit={ctx.onEditPanelDraft}
+    order={order} items={items} selected={selectedPath}
+    state={ctx.worktreesLoading ? 'loading' : 'ready'}
+    empty="No git worktrees found (are you inside a git repository?)."
+    preview={highlighted ? 'below' : 'none'}
+    actions={[
+      { id: 'new', label: 'New worktree' },
+      ...(highlighted && ctx.onOpenWorktreePane ? [
+        { id: 'split', label: 'Open in split' },
+        { id: 'tab', label: 'Open in tab', primary: true, keys: ['enter'] },
+      ] : []),
+      ...(canRemove ? [{ id: 'remove', label: 'Remove' }] : []),
+      { id: 'refresh', label: 'Refresh' },
+      { id: 'close', label: 'Close', keys: ['esc'] },
+    ]}
+    onSelect={event => ctx.onSetPickerSelected(event.item)}
+    onActivate={event => {
+      const target = filtered.find(item => item.path === event.item) ?? highlighted;
+      if (target) ctx.onOpenWorktreePane?.(target.path, 'tab');
+    }}
+    onAction={{
+      new: () => ctx.onOpenPanel({ kind: 'worktree-new' }),
+      tab: () => { if (highlighted) ctx.onOpenWorktreePane?.(highlighted.path, 'tab'); },
+      split: () => { if (highlighted) ctx.onOpenWorktreePane?.(highlighted.path, 'right'); },
+      remove: () => { if (highlighted && canRemove) ctx.onRemoveWorktree?.(highlighted); },
+      refresh: () => ctx.onRefreshWorktrees?.(),
+      close: ctx.onClosePanel,
+    }}>
+    {highlighted && <col key="pv" gap="xs">
+      <kv items={[
+        { k: 'Branch', v: highlighted.branch ?? (highlighted.detached ? 'Detached HEAD' : '(bare)') },
+        { k: 'Path', v: highlighted.path },
+        { k: 'Commit', v: highlighted.head.slice(0, 12) || 'unknown' },
+        { k: 'Role', v: highlighted.isMain ? 'Main repository checkout' : 'Linked worktree' },
+      ]} />
+    </col>}
+  </picker>;
+}
+
 /** Render the active modal picker, prefs window, report overlay, or inspector dialog. */
 export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
   const currentPanel = ctx.panel;
   if (currentPanel.kind === 'settings') return renderPrefsPanel(ctx);
   if (currentPanel.kind === 'doc-review') return renderDocReviewOverlay(ctx);
+  if (currentPanel.kind === 'worktrees') return renderWorktreesPicker(ctx);
   if (currentPanel.kind === 'followup') return renderFollowUpOverlay(ctx, currentPanel);
   if (currentPanel.kind === 'keys') return renderKeysOverlay(ctx);
   if (currentPanel.kind === 'commits') return renderCommitsOverlay(ctx);
@@ -2468,6 +2546,7 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
     : currentPanel.kind === 'mcp-add' ? 'Add MCP server'
     : currentPanel.kind === 'plugin-install' ? 'Install Antigravity plugin'
     : currentPanel.kind === 'plugin-import' ? 'Import plugins'
+    : currentPanel.kind === 'worktree-new' ? 'Create git worktree & launch agy-tern'
     : currentPanel.kind === 'confirm' ? currentPanel.title
     : currentPanel.kind === 'account' ? 'Account & sign-in'
     : currentPanel.kind === 'account-switch' ? 'Change shared account?'
@@ -2628,12 +2707,14 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
       {currentPanel.kind === 'mcp-add' && <text wrap="word">Syntax: [--type stdio|http] [--env KEY=VAL] [--header "K: V"] &lt;name&gt; &lt;commandOrUrl&gt; [args...]. Executed via `agy mcp add`.</text>}
       {currentPanel.kind === 'plugin-install' && <text wrap="word">Enter a local plugin directory path or `plugin@marketplace` identifier. Executed via `agy plugin install`.</text>}
       {currentPanel.kind === 'plugin-import' && <text wrap="word">Enter `claude`, `gemini`, or a local plugin directory to import. Executed via `agy plugin import`.</text>}
+      {currentPanel.kind === 'worktree-new' && <text wrap="word">Enter a branch name (e.g. feat/parallel-tests). Creates a sibling checkout beside this repository and launches a parallel agy-tern session in Tern.</text>}
       {currentPanel.kind === 'confirm' && <text wrap="word">{currentPanel.detail}</text>}
       {currentPanel.kind !== 'permissions' && currentPanel.kind !== 'account' && currentPanel.kind !== 'account-switch' && currentPanel.kind !== 'confirm' && <input key="query"
         aria={currentPanel.kind === 'rename' ? 'Local conversation name' : currentPanel.kind === 'template-save' ? 'Template name'
           : currentPanel.kind === 'mcp-add' ? 'MCP server command'
           : currentPanel.kind === 'plugin-install' ? 'Plugin target'
           : currentPanel.kind === 'plugin-import' ? 'Plugin import source'
+          : currentPanel.kind === 'worktree-new' ? 'Git branch name'
           : `Filter ${title.toLowerCase()}`}
         text={ctx.panelDraft.text} cursor={ctx.panelDraft.cursor} anchor={ctx.panelDraft.anchor}
         placeholder={currentPanel.kind === 'rename' ? 'Conversation name (local)'
@@ -2641,6 +2722,7 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
           : currentPanel.kind === 'mcp-add' ? 'e.g. --env GITHUB_TOKEN=xxx gh npx -y @modelcontextprotocol/server-github'
           : currentPanel.kind === 'plugin-install' ? 'e.g. /path/to/plugin or gdrive@antigravity-plugins-official'
           : currentPanel.kind === 'plugin-import' ? 'e.g. claude or gemini'
+          : currentPanel.kind === 'worktree-new' ? 'e.g. feat/refactor-api'
           : `Filter ${title.toLowerCase()}`}
         onFocus={() => ctx.onFocus('layer.panel.query')}
         onEdit={ctx.onEditPanelDraft} />}
