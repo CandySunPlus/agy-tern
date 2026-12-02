@@ -2045,8 +2045,12 @@ function renderKeysOverlay(ctx: PanelRenderContext): JSX.Element {
             { k: 'Ctrl+K', v: 'Open Commands & Quick Switcher palette' },
             { k: 'Ctrl+Tab / Alt+1..6', v: 'Cycle or jump between open session tabs' },
             { k: 'Ctrl+Up / Ctrl+Down', v: 'Jump to previous / next user turn in transcript' },
+            { k: 'Ctrl+Shift+Z / Alt+Up', v: 'Jump to the start of the latest assistant reply' },
+            { k: 'Ctrl+Home / Ctrl+End', v: 'Scroll to top or bottom of conversation' },
+            { k: 'Esc x2 (idle empty)', v: 'Open Turn Outline Navigator (/turns) to jump or reuse prompts' },
             { k: '/turns · /queue', v: 'Open Turn Outline Navigator or Prompt Queue Manager' },
             { k: 'PageUp / PageDown', v: 'Scroll conversation or active modal overlay' },
+            { k: 'Meta+A (or Ctrl+A)', v: 'Select all composer text (toggle Ctrl+A behavior in /settings)' },
             { k: 'Esc', v: 'Step back from sub-panel, dismiss popup, or cancel active turn' },
             { k: 'Ctrl+C / Ctrl+Q', v: 'Quit agy-tern safely and close ACP session' },
           ]} />
@@ -2273,7 +2277,10 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
   const method = ctx.loginMethod;
   const loginProblem = method ? terminalLoginProblem(method) : undefined;
 
-  return <overlay key="panel" head={title} modal size={ctx.rLayout.panelSize}
+  const lightDismissProps = (currentPanel.kind === 'report' || currentPanel.kind === 'permissions' || currentPanel.kind === 'account')
+    ? ({ lightDismiss: true } as Record<string, unknown>)
+    : {};
+  return <overlay key="panel" head={title} modal size={ctx.rLayout.panelSize} {...lightDismissProps}
     icon={currentPanel.kind === 'report' ? 'context' : currentPanel.kind === 'permissions' ? 'shield' :
       currentPanel.kind === 'account' || currentPanel.kind === 'account-switch' ? 'user' : 'slash'}
     end={<button keys={['esc']} variant="quiet" disabled={ctx.authBusy} onClick={ctx.onClosePanel}>Close</button>}>

@@ -252,6 +252,59 @@ describe('panel renderers & transcript view helpers', () => {
       ...callbacks,
       toolFoldOverrides: new Map([['tool-cmd-1', false]]),
     };
+    const longMultilineCmd = 'echo "line one of a long command"\necho "line two of a long command that exceeds 88 characters total"';
+    const longCmdStep: ToolStep = {
+      id: 'tool-cmd-long',
+      type: 'tool',
+      startedAt: 700,
+      endedAt: 950,
+      call: {
+        toolCallId: 'tool-cmd-long',
+        kind: 'execute',
+        title: 'Run command',
+        status: 'completed',
+        rawInput: { command: longMultilineCmd, description: 'Print two diagnostic lines' },
+        rawOutput: { exitCode: 0, stdout: 'ok' },
+      },
+    };
+    const expandedLongNode = Entry({
+      entry: longCmdStep,
+      continued: false,
+      streaming: false,
+      recent: true,
+      callbacks: { ...callbacks, toolFoldOverrides: new Map([['tool-cmd-long', false]]) },
+    }) as unknown as {
+      props: {
+        target?: string;
+        targetKind?: string;
+        command?: string;
+        access?: string;
+        intent?: string;
+      };
+    };
+    expect(expandedLongNode.props.target).toBeUndefined();
+    expect(expandedLongNode.props.targetKind).toBeUndefined();
+    expect(expandedLongNode.props.command).toBe(longMultilineCmd);
+    expect(expandedLongNode.props.access).toBe('execute');
+    expect(expandedLongNode.props.intent).toBe('Print two diagnostic lines');
+
+    const collapsedLongNode = Entry({
+      entry: longCmdStep,
+      continued: false,
+      streaming: false,
+      recent: true,
+      callbacks: { ...callbacks, toolFoldOverrides: new Map([['tool-cmd-long', true]]) },
+    }) as unknown as {
+      props: {
+        target?: string;
+        targetKind?: string;
+        command?: string;
+      };
+    };
+    expect(collapsedLongNode.props.target).toContain('echo "line one');
+    expect(collapsedLongNode.props.targetKind).toBe('command');
+    expect(collapsedLongNode.props.command).toBe(longMultilineCmd);
+
     const cmdStep: ToolStep = {
       id: 'tool-cmd-1',
       type: 'tool',

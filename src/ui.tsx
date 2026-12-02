@@ -235,8 +235,57 @@ const COMPOSER_LAYOUT_CSS = [
   ".sf-col[data-role='agy.dock.center'] .sf-col[data-role^='omp.editor.'] {",
   '  margin: 0 0 2px;',
   '}',
-  ".sf-col[data-role='agy.dock.center'] .sf-row[data-role='omp.composer.bar'] > .sf-place {",
+  ".sf-col[data-role='agy.dock.center'] .sf-row[data-role='omp.composer.bar'] > .sf-place,",
+  ".sf-col[data-role='agy.dock.center'] .sf-row[data-role='omp.composer.bar'] > .sf-caption {",
   '  display: none;',
+  '}',
+  ".sf-scroll[data-role='agy.conversation'] .sf-message[data-side='end']:not([data-variant='flat']) {",
+  '  grid-template-columns: minmax(0, 1fr) auto;',
+  '  column-gap: 8px;',
+  '}',
+  ".sf-scroll[data-role='agy.conversation'] .sf-message[data-side='end']:not([data-variant='flat']) > .sf-msg-body {",
+  '  max-width: min(65vw, 560px);',
+  '}',
+  ".sf-scroll[data-role='agy.conversation'] .sf-message[data-side='end']:not([data-variant='flat']) > .sf-msg-foot {",
+  '  grid-column: 1;',
+  '  grid-row: 2;',
+  '  justify-self: end;',
+  '  align-self: end;',
+  '  flex-direction: row;',
+  '  justify-content: flex-end;',
+  '  min-height: 0;',
+  '  margin-top: 0;',
+  '  margin-bottom: 6px;',
+  '}',
+  '.sf-overlay.modal .sf-input {',
+  '  height: auto;',
+  '  min-height: calc(var(--sf-lh) + 8px);',
+  '  padding: 4px 8px;',
+  '  overflow: hidden;',
+  '}',
+  '.sf-overlay.modal .sf-input .sf-ed-scroll {',
+  '  overflow-x: hidden;',
+  '  overflow-y: auto;',
+  '  max-height: 120px;',
+  '}',
+  '.sf-overlay.modal .sf-input .sf-ed-text {',
+  '  white-space: pre-wrap;',
+  '  overflow-wrap: anywhere;',
+  '}',
+  ".sf-overlay.modal .sf-ov-body .sf-col > .sf-button[data-size='sm'] {",
+  '  height: auto;',
+  '  min-height: 22px;',
+  '  padding: 4px 8px;',
+  '  white-space: normal;',
+  '  line-height: 1.35;',
+  '  text-align: left;',
+  '  max-width: 100%;',
+  '}',
+  '.sf-overlay.modal .sf-ov-body .sf-button .sf-btn-label {',
+  '  overflow: visible;',
+  '  text-overflow: clip;',
+  '  margin: 0;',
+  '  padding: 0;',
   '}',
   ".sf-col[data-role='agy.dock.center'] .sf-row[data-role='omp.working'],",
   ".sf-col[data-role='agy.dock.center'] .sf-col[data-role='omp.queue'] {",
@@ -983,6 +1032,36 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       sessionPreviewInFlight.delete(id);
       sessionPreviewCache.set(id, null);
     });
+  }
+
+  let lastIdleEscapeAt = 0;
+
+  function jumpLatestReply(): void {
+    if (!surface) return;
+    const conv = stateManager.getConversation();
+    const st = stateManager.getActive();
+    let target: TranscriptEntry | undefined;
+    for (let i = conv.entries.length - 1; i >= 0; i--) {
+      const candidate = conv.entries[i]!;
+      if (candidate.type === 'message' && candidate.role === 'agent') {
+        target = candidate;
+        break;
+      }
+    }
+    if (!target) {
+      showToast('No assistant reply to jump to');
+      return;
+    }
+    const globalIdx = conv.entries.indexOf(target);
+    if (globalIdx >= 0) {
+      const needed = conv.entries.length - globalIdx;
+      if (needed > st.historyVisibleCount) {
+        st.historyVisibleCount = needed + 20;
+        render();
+      }
+    }
+    surface.reveal(`main.conversation.${target.id}`, 'start');
+    showToast('Jumped to start of latest reply');
   }
 
   function jumpUserTurn(direction: -1 | 1): void {
@@ -4497,11 +4576,31 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         }
       }
       if (key.name === 'escape') {
-        if (panel) stepBackPanel();
-        else if (autocomplete().length) { autocompleteDismissed = true; render(); }
-        else stop();
+        if (panel) {
+          lastIdleEscapeAt = 0;
+          stepBackPanel();
+        } else if (autocomplete().length) {
+          lastIdleEscapeAt = 0;
+          autocompleteDismissed = true;
+          render();
+        } else if (busy) {
+          lastIdleEscapeAt = 0;
+          stop();
+        } else if (!permissions.length && !authBusy && !stateManager.getActive().draft.text.trim()) {
+          const now = Date.now();
+          if (now - lastIdleEscapeAt <= 700 && stateManager.getConversation().entries.some(e => e.type === 'message' && e.role === 'user')) {
+            lastIdleEscapeAt = 0;
+            openPanel({ kind: 'turns' });
+          } else {
+            lastIdleEscapeAt = now;
+          }
+        } else {
+          lastIdleEscapeAt = 0;
+          stop();
+        }
         continue;
       }
+      lastIdleEscapeAt = 0;
       if (panel && !permissions.length) {
         const current = panel;
         const scrollContainerByKey = (containerId: string, keyName: string): boolean => {
@@ -4965,6 +5064,15 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       }
       if (key.name === 'page_up' || key.name === 'page_down') {
         surface.scroll('main.conversation', key.name === 'page_up' ? 'page-up' : 'page-down');
+        continue;
+      }
+      if (key.ctrl && !key.alt && !key.meta && (key.name === 'home' || key.name === 'end')) {
+        surface.scroll('main.conversation', key.name === 'home' ? 'start' : 'end');
+        continue;
+      }
+      if ((key.ctrl && key.shift && !key.alt && !key.meta && key.name === 'z') ||
+        (key.alt && !key.ctrl && !key.meta && key.name === 'up')) {
+        jumpLatestReply();
         continue;
       }
       if (key.name === 'tab' && permissions[0]) {
