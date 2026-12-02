@@ -219,13 +219,20 @@ export function buildProgramStatusSequence(state: ProgramStatusState): string {
   return `\x1b]7501;state=${state}\x07`;
 }
 
-/** Report live agent busy/blocked/idle state to Tern (tab spinner, inbox, and close confirmation). */
+/** Build OSC 9;4 progress sequence so Tern's `cx.agents:list()` tracks working / waiting_input / idle natively. */
+export function buildProgressSequence(state: ProgramStatusState): string {
+  if (state === 'working') return '\x1b]9;4;3;0\x07';
+  if (state === 'blocked') return '\x1b]9;4;4;0\x07';
+  return '\x1b]9;4;0;0\x07';
+}
+
+/** Report live agent busy/blocked/idle state to Tern (tab spinner, inbox, agent deck, and close confirmation). */
 export function emitProgramStatus(
   state: ProgramStatusState,
   stream: { isTTY?: boolean; write(data: string): unknown } = process.stdout,
 ): boolean {
   if (!stream.isTTY) return false;
-  stream.write(buildProgramStatusSequence(state));
+  stream.write(buildProgramStatusSequence(state) + buildProgressSequence(state));
   return true;
 }
 

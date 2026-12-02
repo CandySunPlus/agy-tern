@@ -227,3 +227,284 @@ end
 
 override_agy_scroll("scroll_top", string.char(27) .. "[1;5H")
 override_agy_scroll("scroll_bottom", string.char(27) .. "[1;5F")
+
+-- Mission Control: register a native icon, track all live agy-tern panes across tabs,
+-- expose the agy-deck widget bar item + hover card, and provide 1-click pane focus.
+pcall(function()
+	tern.chrome.program_icon("agy-tern", "tern")
+end)
+
+type DeckEntry = {
+	id: number,
+	workspace: string,
+	title: string,
+	state: string,
+	focused: boolean,
+}
+
+local deck_entries: { DeckEntry } = {}
+local deck_signature = ""
+
+local function path_basename(path: string?): string
+	if not path or path == "" then
+		return "workspace"
+	end
+	local trimmed = string.gsub(path, "/+$", "")
+	if trimmed == "" then
+		return "/"
+	end
+	local name = string.match(trimmed, "([^/]+)$")
+	return name or trimmed
+end
+
+local function normalize_agent_state(raw_state: any, pane: any): string
+	if raw_state == "waiting_input" or raw_state == "blocked" then
+		return "waiting_input"
+	end
+	if raw_state == "working" then
+		return "working"
+	end
+	if raw_state == "exited" then
+		return "exited"
+	end
+	if pane and pane.title then
+		if contains_ci(pane.title, "approval") or contains_ci(pane.title, "waiting") then
+			return "waiting_input"
+		end
+		if contains_ci(pane.title, "working") or contains_ci(pane.title, "thinking") then
+			return "working"
+		end
+	end
+	return "idle"
+end
+
+local function refresh_deck(cx)
+	local ok_panes, panes = pcall(function()
+		return cx.session:panes()
+	end)
+	if not ok_panes or type(panes) ~= "table" then
+		return
+	end
+
+	local focused_id = nil
+	pcall(function()
+		focused_id = cx.session:focused()
+	end)
+
+	local agent_state_by_pane: { [number]: string } = {}
+	local ok_agents, agents = pcall(function()
+		return cx.agents:list()
+	end)
+	if ok_agents and type(agents) == "table" then
+		for _, item in agents do
+			if type(item) == "table" and type(item.pane) == "number" and type(item.state) == "string" then
+				agent_state_by_pane[item.pane] = item.state
+			end
+		end
+	end
+
+	local next_entries: { DeckEntry } = {}
+	for _, pane in panes do
+		if is_agy_tern(pane) and type(pane.id) == "number" then
+			local state = normalize_agent_state(agent_state_by_pane[pane.id], pane)
+			local title = if type(pane.title) == "string" and pane.title ~= "" then pane.title else "agy-tern"
+			local workspace = path_basename(if type(pane.cwd) == "string" then pane.cwd else nil)
+			table.insert(next_entries, {
+				id = pane.id,
+				workspace = workspace,
+				title = title,
+				state = state,
+				focused = focused_id == pane.id,
+			})
+		end
+	end
+
+	table.sort(next_entries, function(a, b)
+		local rank = function(st: string): number
+			if st == "waiting_input" then
+				return 0
+			elseif st == "working" then
+				return 1
+			elseif st == "idle" then
+				return 2
+			end
+			return 3
+		end
+		local ra = rank(a.state)
+		local rb = rank(b.state)
+		if ra ~= rb then
+			return ra < rb
+		end
+		return a.id < b.id
+	end)
+
+	local sig_parts: { string } = {}
+	for _, entry in next_entries do
+		table.insert(sig_parts, tostring(entry.id) .. ":" .. entry.state .. ":" .. entry.workspace .. ":" .. (if entry.focused then "1" else "0"))
+	end
+	local next_sig = table.concat(sig_parts, "|")
+	deck_entries = next_entries
+	if next_sig ~= deck_signature then
+		deck_signature = next_sig
+		pcall(function()
+			tern.chrome.refresh()
+		end)
+	end
+end
+
+local function state_label_and_tone(state: string): (string, string)
+	if state == "waiting_input" then
+		return "Waiting for approval", "warn"
+	elseif state == "working" then
+		return "Working", "accent"
+	elseif state == "exited" then
+		return "Exited", "error"
+	end
+	return "Idle", "muted"
+end
+
+tern.chrome.widget("agy-deck", {
+	name = "Antigravity Deck",
+	description = "Live status of all agy-tern panes with 1-click focus",
+	icon = "tern",
+	render = function(_focused_pane)
+		if #deck_entries == 0 then
+			return nil
+		end
+		local waiting = 0
+		local working = 0
+		local rows = {}
+		for _, entry in deck_entries do
+			if entry.state == "waiting_input" then
+				waiting += 1
+			elseif entry.state == "working" then
+				working += 1
+			end
+			local status_label, tone = state_label_and_tone(entry.state)
+			local text = if entry.focused then status_label .. " (active)" else status_label
+			table.insert(rows, {
+				id = tostring(entry.id),
+				label = entry.workspace,
+				text = text,
+				tone = tone,
+				actions = {
+					{ id = "focus", label = if entry.focused then "Focused" else "Focus" },
+				},
+			})
+		end
+		local summary = tostring(#deck_entries) .. " agy"
+		local bar_tone = "muted"
+		if waiting > 0 then
+			summary = summary .. " (" .. tostring(waiting) .. " waiting)"
+			bar_tone = "warn"
+		elseif working > 0 then
+			summary = summary .. " (" .. tostring(working) .. " working)"
+			bar_tone = "accent"
+		end
+		return {
+			text = summary,
+			tone = bar_tone,
+			card = rows,
+		}
+	end,
+})
+
+tern.on("widget_action", function(ev, cx): boolean?
+	if not ev or ev.widget ~= "agy-deck" then
+		return false
+	end
+	if ev.act == "focus" then
+		local pane_id = tonumber(ev.row)
+		if pane_id then
+			pcall(function()
+				cx.layout:focus(pane_id)
+			end)
+			refresh_deck(cx)
+			return true
+		end
+	end
+	return false
+end)
+
+tern.command({
+	id = "focus-waiting",
+	title = "Jump to waiting agy-tern pane",
+	icon = "tern",
+	run = function(cx)
+		refresh_deck(cx)
+		if #deck_entries == 0 then
+			pcall(function()
+				cx:toast("info", "No active agy-tern panes found")
+			end)
+			return
+		end
+		local focused_id = nil
+		pcall(function()
+			focused_id = cx.session:focused()
+		end)
+		local target = nil
+		for _, entry in deck_entries do
+			if entry.state == "waiting_input" and entry.id ~= focused_id then
+				target = entry
+				break
+			end
+		end
+		if not target then
+			for _, entry in deck_entries do
+				if entry.state == "working" and entry.id ~= focused_id then
+					target = entry
+					break
+				end
+			end
+		end
+		if not target then
+			for _, entry in deck_entries do
+				if entry.id ~= focused_id then
+					target = entry
+					break
+				end
+			end
+		end
+		if not target then
+			target = deck_entries[1]
+		end
+		if target then
+			pcall(function()
+				cx.layout:focus(target.id)
+			end)
+			refresh_deck(cx)
+		end
+	end,
+})
+
+tern.on("window_start", function(cx)
+	refresh_deck(cx)
+end)
+
+tern.on("pane_created", function(_ev, cx)
+	refresh_deck(cx)
+end)
+
+tern.on("pane_closed", function(_ev, cx)
+	refresh_deck(cx)
+end)
+
+tern.on("focus", function(_ev, cx)
+	refresh_deck(cx)
+end)
+
+tern.on("title", function(_ev, cx)
+	refresh_deck(cx)
+end)
+
+tern.on("cwd", function(_ev, cx)
+	refresh_deck(cx)
+end)
+
+tern.on("agent_state", function(_ev, cx)
+	refresh_deck(cx)
+end)
+
+tern.on("agent_finished", function(_ev, cx)
+	refresh_deck(cx)
+end)

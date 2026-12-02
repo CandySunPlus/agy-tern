@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildAttentionSequence, buildProgramStatusSequence, emitProgramStatus, isSafeExternalUrl, openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, resolveTernTarget, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention, startAgyMicServe } from '../src/tern-window';
+import { buildAttentionSequence, buildProgramStatusSequence, buildProgressSequence, emitProgramStatus, isSafeExternalUrl, openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, resolveTernTarget, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention, startAgyMicServe } from '../src/tern-window';
 
 const dirs: string[] = [];
 
@@ -103,11 +103,14 @@ exit 0
     expect(buildProgramStatusSequence('working')).toBe('\x1b]7501;state=working\x07');
     expect(buildProgramStatusSequence('blocked')).toBe('\x1b]7501;state=blocked\x07');
     expect(buildProgramStatusSequence('idle')).toBe('\x1b]7501;state=idle\x07');
+    expect(buildProgressSequence('working')).toBe('\x1b]9;4;3;0\x07');
+    expect(buildProgressSequence('blocked')).toBe('\x1b]9;4;4;0\x07');
+    expect(buildProgressSequence('idle')).toBe('\x1b]9;4;0;0\x07');
     let statusOut = '';
     expect(emitProgramStatus('working', { isTTY: false, write: s => { statusOut += s; } })).toBe(false);
     expect(statusOut).toBe('');
     expect(emitProgramStatus('blocked', { isTTY: true, write: s => { statusOut += s; } })).toBe(true);
-    expect(statusOut).toBe('\x1b]7501;state=blocked\x07');
+    expect(statusOut).toBe('\x1b]7501;state=blocked\x07\x1b]9;4;4;0\x07');
   });
 
   test('dispatches OS desktop notification cleanly on Linux/macOS and degrades quietly when unavailable', async () => {
