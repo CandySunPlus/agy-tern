@@ -20,6 +20,9 @@ export interface ToolSummary {
   target?: string;
   targetKind?: 'command' | 'path' | 'pattern' | 'query' | 'text';
   fullCommand?: string;
+  rawCommand?: string;
+  access?: 'read' | 'write' | 'execute';
+  intent?: string;
   frame: 'card' | 'inline';
   badges: Chip[];
   exit?: number;
@@ -407,8 +410,11 @@ export function summarizeToolCall(
   const pattern = firstString(input, ['pattern', 'Query', 'query', 'regex']);
   const inputPath = firstString(input, ['path', 'file_path', 'filePath', 'target_file', 'TargetFile', 'Path']);
   const url = firstString(input, ['url', 'uri']);
+  const rawIntent = firstString(input, ['description', 'Description', 'explanation', 'toolSummary', 'intent']);
+  let rawCommand: string | undefined;
 
   if (command && (name === 'bash' || call.kind === 'execute')) {
+    rawCommand = command;
     target = compactToolHeaderText(command, 88);
     targetKind = 'command';
     if (command.includes('\n') || command.trim().length > 88) fullCommand = command;
@@ -460,11 +466,25 @@ export function summarizeToolCall(
   if (isExecute && (rawTitle.includes('\n') || rawTitle.length > 88 || (target && compactToolHeaderText(rawTitle, 88) === target))) {
     title = 'Run command';
     if (!target) {
+      rawCommand = rawTitle;
       target = compactToolHeaderText(rawTitle, 88);
       targetKind = 'command';
       if (rawTitle.includes('\n') || rawTitle.length > 88) fullCommand = rawTitle;
     }
   }
+
+  const access: ToolSummary['access'] = isExecute
+    ? 'execute'
+    : (hasDiff || name === 'edit' || name === 'write' || call.kind === 'edit' || call.kind === 'delete')
+      ? 'write'
+      : (name === 'read' || name === 'search' || name === 'web' || call.kind === 'read' || call.kind === 'search' || call.kind === 'fetch')
+        ? 'read'
+        : undefined;
+
+  const compactIntent = rawIntent ? compactToolHeaderText(rawIntent, 72) : undefined;
+  const intent = compactIntent && compactIntent.toLowerCase() !== title.toLowerCase() && compactIntent !== target
+    ? compactIntent
+    : undefined;
 
   return {
     name,
@@ -472,6 +492,9 @@ export function summarizeToolCall(
     target,
     targetKind,
     ...(fullCommand ? { fullCommand } : {}),
+    ...(rawCommand ? { rawCommand } : {}),
+    ...(access ? { access } : {}),
+    ...(intent ? { intent } : {}),
     frame: lightweight ? 'inline' : 'card',
     badges,
     exit,

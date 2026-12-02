@@ -58,7 +58,7 @@ import {
 } from './history';
 import { SessionNames } from './session-names';
 import { PromptTemplatesStore, type PromptTemplate } from './templates';
-import { openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention } from './tern-window';
+import { emitProgramStatus, openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention, type ProgramStatusState } from './tern-window';
 import {
   DEFAULT_MODEL_ID,
   DEFAULT_PREFS,
@@ -393,6 +393,19 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   }
   const replayCoordinator = new HistoryReplayCoordinator();
   const pathPresenceCache = new AsyncPathPresenceCache();
+  let lastProgramStatus: ProgramStatusState | undefined;
+  function syncProgramStatus(): void {
+    const next: ProgramStatusState = permissions.length > 0 || (panel?.kind === 'followup' && panel.source === 'elicitation')
+      ? 'blocked'
+      : (busy || agentConnecting || Boolean(sessionOperation))
+        ? 'working'
+        : 'idle';
+    if (next !== lastProgramStatus) {
+      lastProgramStatus = next;
+      emitProgramStatus(next);
+    }
+  }
+
   let listedSessions: SessionInfo[] = [];
   let allListedSessions: SessionInfo[] = [];
   let nextSessionsCursor: string | undefined;
@@ -3578,7 +3591,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const canSendQueueHead = !busy && !permission && !changingConfig && !sessionOperation && !authBusy && !!agent && !disconnected;
     const view: Renderable = {
       main: <col>
-        {openSessionTabs.length > 1 && rowsNow >= 18 && <row key="session-tabs" role="agy.tabs" gap="xs" align="center" wrap>
+        {userPrefs.showSessionTabs && openSessionTabs.length > 1 && rowsNow >= 18 && <row key="session-tabs" role="agy.tabs" gap="xs" align="center" wrap>
           {openSessionTabs.map((tabId, idx) => {
             const active = tabId === sid;
             const label = sessionTitle(tabId);
@@ -3632,7 +3645,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       </col>,
       dock: <col align="center" gap="none">
         <col key="shell" role="agy.dock.center" max={{ w: '92ch' }} gap="xs">
-          {showHud && <row key="hud" role="omp.working" justify="between" align="center" gap="sm" wrap>
+          {showHud && <row key="hud" role="omp.working" {...({ chatPart: 'working' } as Record<string, unknown>)} justify="between" align="center" gap="sm" wrap>
             <row gap="sm" align="center" wrap>
               {(busy || activeTools.length > 0 || sessionProcs.length > 0) ? <row key="live-turn" gap="sm" align="center">
                 <spinner style="starburst" />
@@ -3725,7 +3738,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 onClick={() => attachFile(entry)} />;
             })}
           </list>}
-          {st.queuedPrompts.length > 0 && <col key="queue" role="omp.queue" gap="xs">
+          {st.queuedPrompts.length > 0 && <col key="queue" role="omp.queue" {...({ chatPart: 'queue' } as Record<string, unknown>)} gap="xs">
             {st.queuedPrompts.map((item, idx) => {
               const label = item.text.trim().replace(/\s+/g, ' ');
               const preview = label.length > 64 ? `${label.slice(0, 61)}...` : (label || `${item.images.length} image(s)`);
@@ -3762,7 +3775,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
               </row>;
             })}
           </col>}
-          <col key="composer" role="omp.editor" tone={busy ? 'pending' : undefined} gap="xs">
+          <col key="composer" role="omp.editor" {...({ composerPart: 'composer', foldUnfocused: false } as Record<string, unknown>)} tone={busy ? 'pending' : undefined} gap="xs">
             {rowsNow >= 16 && <row key="ctx" role="agy.composer.context" justify="between" align="center" gap="sm">
               <button size="sm" variant="quiet" icon="folder"
                 disabled={(!!permission || authBusy) && 'Finish current prompt'}
@@ -3904,7 +3917,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 onSend={send}
                 onAction={{ send, stop }} />
             </row>
-            <row key="composer-bar" role="omp.composer.bar" justify="between" align="center" gap="sm">
+            <row key="composer-bar" role="omp.composer.bar" {...({ composerPart: 'bar' } as Record<string, unknown>)} justify="between" align="center" gap="sm">
               <row gap="xs" align="center">
                 {showComposerBar && currentModel && <button size="sm" variant="quiet" icon="model"
                   disabled={(!agent || disconnected || !!permission) && 'Wait until connected'}
@@ -4125,6 +4138,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       </col>,
     };
     rc.commitFrame(view, renderedEntries, replayCoordinator.isReplaying, busy);
+    syncProgramStatus();
   }
 
   process.on('SIGTERM', terminate);
@@ -4139,7 +4153,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     session = await connect({ app: 'agy-tern', features: ['edit', 'undo'], exitHooks: false });
     if (!session) return quitting ? outcome : { kind: 'unavailable' };
     if (signal.aborted || quitting) return outcome;
-    surface = session.open({ mode: 'screen', title: 'Antigravity · agy-tern', font: 'sans' });
+    surface = session.open({ mode: 'screen', title: 'Antigravity · agy-tern', font: userPrefs.surfaceFont });
     antigravityLogoBlob = loadAntigravityLogoBlob();
     if (session.caps.features.includes('styles')) {
       surface.stylesheet('agy-composer', COMPOSER_LAYOUT_CSS);
@@ -5011,7 +5025,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           continue;
         }
       }
-      const result = draftKey(activeSt.draft, key, { wrapWidth });
+      const result = draftKey(activeSt.draft, key, { wrapWidth, ctrlASelectsAll: userPrefs.ctrlASelectsAll });
       recordUndo(activeSt.draft, result.draft);
       activeSt.draft = result.draft;
       autocompleteDismissed = false;
@@ -5060,6 +5074,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         replayCoordinator.dispose();
         renderController?.dispose();
         pathPresenceCache.clear();
+        emitProgramStatus('idle');
       }
     }
   }

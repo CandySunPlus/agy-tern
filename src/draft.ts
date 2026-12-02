@@ -8,6 +8,7 @@ export interface Draft {
 
 export interface DraftKeyOptions {
   wrapWidth?: number;
+  ctrlASelectsAll?: boolean;
 }
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -196,7 +197,11 @@ export function draftKey(draft: Draft, key: Key, options?: DraftKeyOptions): { d
 
   if (key.ctrl && !key.alt && !key.meta) {
     switch (key.name) {
-      case 'a': return moveTo(start);
+      case 'a':
+        if (options?.ctrlASelectsAll) {
+          return draft.text.length ? { draft: { text: draft.text, cursor: draft.text.length, anchor: 0 }, send: false } : unchanged;
+        }
+        return moveTo(start);
       case 'e': return moveTo(end);
       case 'b': return moveTo(!key.shift && hasSelection ? low : previous);
       case 'f': return moveTo(!key.shift && hasSelection ? high : next);

@@ -93,6 +93,9 @@ describe('settings navigation and controls', () => {
     expect(patchForLocalPrefChange('composerLines', { value: '10' })).toEqual({ composerLines: 10 });
     expect(patchForLocalPrefChange('maxFps', { value: '60' })).toEqual({ maxFps: 60 });
     expect(patchForLocalPrefChange('motion', { value: 'reduced' })).toEqual({ motion: 'reduced' });
+    expect(patchForLocalPrefChange('showSessionTabs', { on: false })).toEqual({ showSessionTabs: false });
+    expect(patchForLocalPrefChange('ctrlASelectsAll', { on: true })).toEqual({ ctrlASelectsAll: true });
+    expect(patchForLocalPrefChange('surfaceFont', { value: 'mono' })).toEqual({ surfaceFont: 'mono' });
     expect(patchForPrefRowReset('diffMode')).toEqual({ diffMode: DEFAULT_PREFS.diffMode });
     expect(patchForPrefRowReset('clearRememberedModel')).toEqual({ lastModel: undefined, lastThinking: undefined });
   });

@@ -10,6 +10,7 @@ import {
   type ComposerLines,
   type DiffMode,
   type MotionPref,
+  type SurfaceFontPref,
   type ToolDisplay,
   type TranscriptDensity,
   type UserPrefs,
@@ -318,6 +319,38 @@ export function buildSettingsViewData(input: SettingsViewInput): SettingsViewDat
           control: { k: 'switch', on: userPrefs.showKeyLegend },
         },
         {
+          id: 'showSessionTabs',
+          label: 'Show open session tab strip',
+          hint: 'Display quick-switch tabs above the transcript when multiple conversations are open (Ctrl+Tab / Alt+1..6 still work)',
+          changed: userPrefs.showSessionTabs !== DEFAULT_PREFS.showSessionTabs,
+          defaultLabel: DEFAULT_PREFS.showSessionTabs ? 'On' : 'Off',
+          control: { k: 'switch', on: userPrefs.showSessionTabs },
+        },
+        {
+          id: 'ctrlASelectsAll',
+          label: 'Ctrl+A selects all draft text',
+          hint: 'Off uses shell/readline line-start (Meta+A always selects all); On makes Ctrl+A select all composer text',
+          changed: userPrefs.ctrlASelectsAll !== DEFAULT_PREFS.ctrlASelectsAll,
+          defaultLabel: DEFAULT_PREFS.ctrlASelectsAll ? 'On' : 'Off',
+          control: { k: 'switch', on: userPrefs.ctrlASelectsAll },
+        },
+        {
+          id: 'surfaceFont',
+          label: 'Surface typography (applies on restart)',
+          hint: 'Sans uses Tern UI typography for readable prose; Mono uses your terminal monospace face',
+          changed: userPrefs.surfaceFont !== DEFAULT_PREFS.surfaceFont,
+          defaultLabel: DEFAULT_PREFS.surfaceFont,
+          control: {
+            k: 'choice',
+            value: userPrefs.surfaceFont,
+            style: 'segmented',
+            options: [
+              { value: 'sans', label: 'Sans' },
+              { value: 'mono', label: 'Mono' },
+            ],
+          },
+        },
+        {
           id: 'resetPrefs',
           label: 'Reset local UI preferences',
           hint: 'Restore default transcript and composer settings without touching agy session config',
@@ -501,6 +534,7 @@ const VALID_DIFF_MODES = new Set<DiffMode>(['auto', 'unified', 'split']);
 const VALID_TOOL_DISPLAYS = new Set<ToolDisplay>(['compact', 'expanded']);
 const VALID_DENSITIES = new Set<TranscriptDensity>(['comfortable', 'compact']);
 const VALID_MOTIONS = new Set<MotionPref>(['auto', 'full', 'reduced']);
+const VALID_SURFACE_FONTS = new Set<SurfaceFontPref>(['sans', 'mono']);
 const BOOLEAN_PREF_KEYS = new Set<keyof UserPrefs>([
   'thoughtExpanded',
   'showTimestamps',
@@ -508,6 +542,8 @@ const BOOLEAN_PREF_KEYS = new Set<keyof UserPrefs>([
   'notifyOnTurnComplete',
   'rememberModel',
   'showKeyLegend',
+  'showSessionTabs',
+  'ctrlASelectsAll',
 ]);
 
 /** Convert a local preference row update into a validated Partial<UserPrefs> patch. */
@@ -526,6 +562,9 @@ export function patchForLocalPrefChange(
   }
   if (rowId === 'motion' && typeof event.value === 'string' && VALID_MOTIONS.has(event.value as MotionPref)) {
     return { motion: event.value as MotionPref };
+  }
+  if (rowId === 'surfaceFont' && typeof event.value === 'string' && VALID_SURFACE_FONTS.has(event.value as SurfaceFontPref)) {
+    return { surfaceFont: event.value as SurfaceFontPref };
   }
   if (rowId === 'composerLines') {
     const n = Number(event.value);

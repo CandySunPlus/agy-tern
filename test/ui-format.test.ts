@@ -76,6 +76,7 @@ describe('ui formatting helpers', () => {
       name: 'read',
       target: 'src/ui.tsx:12',
       targetKind: 'path',
+      access: 'read',
       frame: 'inline',
       showRawInput: false,
     });
@@ -109,6 +110,8 @@ describe('ui formatting helpers', () => {
       name: 'bash',
       target: 'bun test',
       targetKind: 'command',
+      rawCommand: 'bun test',
+      access: 'execute',
       frame: 'card',
       exit: 0,
       showRawInput: false,

@@ -82,6 +82,11 @@ describe('keyboard draft', () => {
       cursor: 10,
       anchor: 0,
     });
+    expect(draftKey({ text: 'select all', cursor: 3 }, key('a', { ctrl: true }), { ctrlASelectsAll: true }).draft).toEqual({
+      text: 'select all',
+      cursor: 10,
+      anchor: 0,
+    });
   });
 
   test('navigates up and down across both newlines and soft-wrapped long lines', () => {

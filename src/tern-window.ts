@@ -130,6 +130,23 @@ function sanitizeOscText(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f;]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+export type ProgramStatusState = 'idle' | 'working' | 'blocked';
+
+/** Build Tern's Program Status OSC 7501 sequence (`idle`, `working`, or `blocked`). */
+export function buildProgramStatusSequence(state: ProgramStatusState): string {
+  return `\x1b]7501;state=${state}\x07`;
+}
+
+/** Report live agent busy/blocked/idle state to Tern (tab spinner, inbox, and close confirmation). */
+export function emitProgramStatus(
+  state: ProgramStatusState,
+  stream: { isTTY?: boolean; write(data: string): unknown } = process.stdout,
+): boolean {
+  if (!stream.isTTY) return false;
+  stream.write(buildProgramStatusSequence(state));
+  return true;
+}
+
 /** Emit a standard terminal attention notification (OSC 9 + BEL) when attached to an interactive TTY. */
 export function buildAttentionSequence(title: string, body?: string): string {
   const head = sanitizeOscText(title);

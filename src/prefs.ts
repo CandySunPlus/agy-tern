@@ -9,6 +9,7 @@ export type ToolDisplay = 'compact' | 'expanded';
 export type ComposerLines = 4 | 6 | 10;
 export type TranscriptDensity = 'comfortable' | 'compact';
 export type MotionPref = 'auto' | 'full' | 'reduced';
+export type SurfaceFontPref = 'sans' | 'mono';
 
 export const DEFAULT_MODEL_ID = 'gemini-4-hydrogen';
 export const DEFAULT_THINKING_ID = 'high';
@@ -18,6 +19,9 @@ export interface UserPrefs {
   toolDisplay: ToolDisplay;
   thoughtExpanded: boolean;
   showKeyLegend: boolean;
+  showSessionTabs: boolean;
+  ctrlASelectsAll: boolean;
+  surfaceFont: SurfaceFontPref;
   composerLines: ComposerLines;
   transcriptDensity: TranscriptDensity;
   showTimestamps: boolean;
@@ -35,6 +39,9 @@ export const DEFAULT_PREFS: Readonly<UserPrefs> = Object.freeze({
   toolDisplay: 'compact',
   thoughtExpanded: false,
   showKeyLegend: true,
+  showSessionTabs: true,
+  ctrlASelectsAll: false,
+  surfaceFont: 'sans',
   composerLines: 6,
   transcriptDensity: 'comfortable',
   showTimestamps: true,
@@ -56,6 +63,9 @@ export function normalizePrefs(raw: unknown): UserPrefs {
   const toolDisplay: ToolDisplay = raw.toolDisplay === 'expanded' ? 'expanded' : 'compact';
   const thoughtExpanded = typeof raw.thoughtExpanded === 'boolean' ? raw.thoughtExpanded : DEFAULT_PREFS.thoughtExpanded;
   const showKeyLegend = typeof raw.showKeyLegend === 'boolean' ? raw.showKeyLegend : DEFAULT_PREFS.showKeyLegend;
+  const showSessionTabs = typeof raw.showSessionTabs === 'boolean' ? raw.showSessionTabs : DEFAULT_PREFS.showSessionTabs;
+  const ctrlASelectsAll = typeof raw.ctrlASelectsAll === 'boolean' ? raw.ctrlASelectsAll : DEFAULT_PREFS.ctrlASelectsAll;
+  const surfaceFont: SurfaceFontPref = raw.surfaceFont === 'mono' ? 'mono' : 'sans';
   const composerLines: ComposerLines = raw.composerLines === 4 || raw.composerLines === 10 ? raw.composerLines : 6;
   const transcriptDensity: TranscriptDensity = raw.transcriptDensity === 'compact' ? 'compact' : 'comfortable';
   const showTimestamps = typeof raw.showTimestamps === 'boolean' ? raw.showTimestamps : DEFAULT_PREFS.showTimestamps;
@@ -77,6 +87,9 @@ export function normalizePrefs(raw: unknown): UserPrefs {
     toolDisplay,
     thoughtExpanded,
     showKeyLegend,
+    showSessionTabs,
+    ctrlASelectsAll,
+    surfaceFont,
     composerLines,
     transcriptDensity,
     showTimestamps,

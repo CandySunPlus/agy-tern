@@ -528,6 +528,7 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
         ? extractMarkdownFollowUpQuestions(displayText)
         : [];
       const isPinned = entry.role === 'user' && (callbacks.pinnedTurnIds?.has(entry.id) ?? false);
+      const msgChatProps = { chatPart: entry.role === 'user' ? 'prompt' : 'reply' } as Record<string, unknown>;
       const msgNode = <message key={withDivider ? 'msg' : entry.id} variant="auto"
         side={entry.role === 'user' ? 'end' : 'start'} author={entry.role === 'user' ? 'You' : 'Antigravity'}
         continued={continued}
@@ -535,6 +536,7 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
         pending={streaming || undefined}
         status={streaming ? 'Streaming' : (isPinned ? 'Pinned' : undefined)}
         reveal="hover"
+        {...msgChatProps}
         avatar={showAvatar ? (entry.role === 'user'
           ? <avatar variant="circle" icon="user" text="You" seed="local-user" size="sm" />
           : <avatar variant="square" blob={callbacks.agentAvatarBlob} icon={callbacks.agentAvatarBlob ? undefined : 'tern'} text="AG" seed="antigravity" size="sm" status={callbacks.agentStatus} />) : undefined}
@@ -725,8 +727,17 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
           summary.target,
         );
       };
+      const hideDupTarget = !collapsed && !summary.showRawInput && Boolean(summary.fullCommand);
+      const nativeToolProps = {
+        ...(summary.rawCommand || summary.fullCommand ? { command: summary.rawCommand ?? summary.fullCommand } : {}),
+        ...(summary.access ? { access: summary.access } : {}),
+      } as Record<string, unknown>;
       return <tool key={entry.id} name={summary.name}
-        title={summary.title} target={summary.target} targetKind={summary.targetKind}
+        title={summary.title}
+        target={hideDupTarget ? undefined : summary.target}
+        targetKind={hideDupTarget ? undefined : summary.targetKind}
+        intent={summary.intent}
+        {...nativeToolProps}
         frame={hasMedia ? 'card' : summary.frame} badges={summary.badges.length ? summary.badges : undefined}
         exit={summary.exit} age={age} took={took} approved={entry.approved}
         status={entry.call.status === 'in_progress' ? 'running' : entry.call.status === 'completed' ? 'done' :
@@ -816,7 +827,7 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
           <kv items={entry.items.map(item => ({ k: item.label, v: item.value }))} />
         </card>;
       }
-      return <rule key={entry.id} variant="note" icon="info" label={entry.text} />;
+      return <rule key={entry.id} variant="note" icon="info" label={entry.text} {...({ chatPart: 'notice' } as Record<string, unknown>)} />;
     case 'compaction': {
       const status = entry.status === 'failed' || entry.status === 'cancelled'
         ? 'error'
