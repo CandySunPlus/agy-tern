@@ -2,6 +2,26 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [0.6.0] - 2026-12-02
+
+### Added
+- **Opt-In Native Tern Chat Mode & Atomic `send` Protocol**:
+  - Added `--native-chat` / `--screen` CLI flags ([src/cli-args.ts](src/cli-args.ts)) and a **Surface mode** (`Screen` | `Native Chat`) toggle in `/settings` ([src/prefs.ts](src/prefs.ts), [src/settings-nav.ts](src/settings-nav.ts)). In `Native Chat` mode, `agy-tern` opens an `inline` `omp.session` surface so Tern's live **Reader / Spine / Console** chat styles, **Fold Work**, **Fold Thinking**, **Workplane**, and **Bring-to-Middle** apply natively.
+  - Advertised Tern's `send` program feature, wired `sendable` on `<editor key="draft">`, and handled incoming `SendEvent` payloads in [src/ui.tsx](src/ui.tsx) so Tern's **Send Selection to Agent (`Ctrl+Alt+Shift+L`)**, **Reply with Selection**, Carly, and Workplane submit or queue prompts atomically.
+  - Upgraded active tool permission cards in the dock to Tern's native `<tool status="ask">` styling while strictly keeping server-provided option IDs and the `Enter` never-approves guarantee.
+- **Workspace Cockpit (Subagents, Live Follow Split & Smart Context Advisor)**:
+  - Rendered `invoke_subagent`, `swarm` (`add`), and `run_workflow` tool steps as native Tern `<agent>` cards ([src/subagents.ts](src/subagents.ts), [src/transcript-view.tsx](src/transcript-view.tsx)) with model/workspace badges, live duration stats, and an active subagent counter badge in the dock HUD.
+  - Added `/follow [on|off]` and a `/settings` switch (`followEditsInSplit`) to automatically preview edited files and generated image artifacts in a Tern preview split as tools complete ([src/ui.tsx](src/ui.tsx)).
+  - Added a 1-click **Compact** advisor button beside the composer context meter above 75%/90% usage plus a sorted **Draft Attachment Token Breakdown** section inside `/context` ([src/panels.tsx](src/panels.tsx), [src/ui.tsx](src/ui.tsx)).
+- **Daily Workflow Upgrades**:
+  - Added per-workspace preset profiles (`/profile`, alias `/preset`) stored atomically in `$XDG_STATE_HOME/agy-tern/profiles.json` (`0600`, zero credentials) via [src/workspace-profiles.ts](src/workspace-profiles.ts), auto-merged below explicit CLI flags on startup ([src/cli.tsx](src/cli.tsx)) and forwarding `AGY_ACCOUNT` hints to official `agy` split sign-in ([src/tern-window.ts](src/tern-window.ts)).
+  - Added **Fork from turn** in `/turns` (`buildTurnForkPrompt` in [src/turn-outline.ts](src/turn-outline.ts)) and **Copy resume cmd** in `/sessions` (`buildSessionResumeCommand`).
+  - Added `/mic [start|stop|status]` (alias `/voice`) to manage a loopback-only `agy mic-serve` (`127.0.0.1:4713`) subprocess with automatic cleanup on exit ([src/tern-window.ts](src/tern-window.ts), [src/ui.tsx](src/ui.tsx)).
+  - Registered `Antigravity (ACP)` (`agy acp --sandbox`) under `agents.custom` when running `./scripts/install.sh --configure-tern` ([scripts/install.sh](scripts/install.sh)).
+
+### Changed
+- Extracted Tern layout and motion CSS out of [src/ui.tsx](src/ui.tsx) into [src/surface-styles.ts](src/surface-styles.ts) for cleaner modularity.
+
 ## [0.5.0] - 2026-12-02
 
 ### Added

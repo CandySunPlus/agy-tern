@@ -121,7 +121,8 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 - **Clickable Tasks & Media**: Click any file-read task in the transcript to inspect the file in a centered modal; use inline pill actions (`Open file`, `Inspect`, `Inspect diff`, `Split`, `Copy`) on any tool step; paste screenshots with `Alt+V` or `/paste-image`.
 - **Interactive Follow-Up Questions**: ACP `elicitation/create` prompts and `ask_question` follow-ups open in a centered interactive modal supporting single-select, multi-select, text/number/boolean inputs, and URL prompts.
 - **Cross-Workspace Sessions, Storage & Chat Search (`/sessions`, `/conversations`)**: Switch between **`This folder`**, **`All workspaces`** (sessions from any folder reported by `agy`, showing each session's origin workspace), and **`Local named`**. Search matches **titles, local labels, folder names, session IDs, and cached chat message content** (`Chat match`), and inspect disk usage or compact idle conversations via official `agy conversations list|compact`.
-- **Deep Tern Integration**: Emits native Tern `chatPart`/`composerPart` semantic tags, `tool` metadata (`command` hover-copy, `access`, `intent`), `lightDismiss` on info modals, and `OSC 7501` Program Status (`idle` / `working` / `blocked`) so Tern tabs, needs-attention inbox, and close-confirmation guards reflect live agent state.
+- **Deep Tern Integration & Native Chat Mode**: Emits native Tern `chatPart`/`composerPart` semantic tags, `tool` metadata (`command` hover-copy, `access`, `intent`), `<agent>` cards for live subagents/swarms, `<tool status="ask">` approval styling, `send`/`sendable` atomic prompt submission (for Tern **Send Selection to Agent**, **Reply with Selection**, Carly, and Workplane), `lightDismiss` on info modals, and `OSC 7501` Program Status (`idle` / `working` / `blocked`). Opt into Tern's inline native chat mode (`--native-chat` or `/settings`) for live **Reader / Spine / Console** styles and **Fold Work**.
+- **Workspace Cockpit & Profiles**: Toggle `/follow` to auto-preview edited files and generated image artifacts in a Tern preview split, manage per-folder presets (model, effort, mode, `--add-dir`, and `AGY_ACCOUNT` hint) via `/profile`, fork any conversation from `/turns`, copy portable resume commands in `/sessions`, get 1-click **Compact** advice above 75% context usage, and toggle loopback `agy mic-serve` with `/mic`.
 - **Usage & Account Details (`/usage`, `/account`)**: View quota meters, reset countdowns, daily **Antigravity usage activity heatmap**, ACP context token metrics, and the **`Details`** tab (tier, auth boundary, sign-in method, active session runtime, model/thinking/mode, capabilities, and remaining context tokens).
 - **One-Time Safety Approvals**: Tool permission requests show diffs and commands inline. Use `Tab`, `Ctrl+Y` (allow once), and `Ctrl+N` (deny); `Enter` never approves a tool call.
 
@@ -140,6 +141,7 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 | `--append-system-prompt <text>` | Append instructions via ACP session metadata when advertised |
 | `--max-fps <5-60>` | Cap streaming frame rate (default `25`; lower values like `15` save CPU/battery) |
 | `--motion <auto\|full\|reduced>` | Override animation preference (`reduced` limits cadence to <=12 FPS) |
+| `--native-chat` / `--screen` | Launch in Tern inline native chat mode (Reader/Spine/Console, Fold Work) or dedicated full-screen mode |
 | `-c`, `--continue` | Resume the most recent ACP session in this workspace |
 | `-r`, `--resume`, `--conversation <id>` | Load a specific saved ACP session ID |
 | `-i`, `--prompt-interactive`, `[PROMPT]` | Start interactively with an initial prompt |
@@ -164,8 +166,11 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 
 | Command | Behavior |
 | --- | --- |
-| `/sessions`, `/resume`, `/switch` | Browse `This folder`, `All workspaces`, and `Local named` sessions; search by title, folder, ID, or chat text; load, fast-resume, rename, or close |
-| `/turns`, `/outline` | Browse conversation turns, filter pinned turns, reuse prompts, or jump directly to any turn |
+| `/sessions`, `/conversations`, `/resume`, `/switch` | Browse `This folder`, `All workspaces`, and `Local named` sessions; search chat text; load, fast-resume, rename, close, copy resume cmd, or check/compact storage |
+| `/turns`, `/outline` | Browse conversation turns, filter pinned turns, reuse prompts, fork a new session from any turn, or jump directly |
+| `/profile [save\|clear\|account <email>]` | Save or clear per-workspace presets (model, effort, mode, `--add-dir`, `AGY_ACCOUNT` hint) applied automatically on startup |
+| `/follow [on\|off]` | Toggle live auto-preview of edited files and generated image artifacts in a Tern preview split |
+| `/mic [start\|stop\|status]` | Manage loopback-only official `agy mic-serve` daemon (`127.0.0.1:4713`) |
 | `/queue` | Inspect, reorder (`Move up`/`Move down`), edit in draft, or drop queued follow-up prompts |
 | `/usage`, `/quota` | Official `/usage` quota table, ACP context telemetry, and **`Details`** account/runtime view |
 | `/model [id\|name]` | Switch active ACP model |
