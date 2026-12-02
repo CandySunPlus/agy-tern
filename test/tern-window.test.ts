@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildAttentionSequence, buildProgramStatusSequence, emitProgramStatus, isSafeExternalUrl, openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, resolveTernTarget, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention } from '../src/tern-window';
+import { buildAttentionSequence, buildProgramStatusSequence, emitProgramStatus, isSafeExternalUrl, openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, resolveTernTarget, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention, startAgyMicServe } from '../src/tern-window';
 
 const dirs: string[] = [];
 
@@ -70,6 +70,23 @@ exit 0
 
     const badAgySplit = await openOfficialAgyInTernSplit(dir, { executable: '--bad', ternBin: fakeTern });
     expect(badAgySplit.ok).toBe(false);
+
+    const acctSplit = await openOfficialAgyInTernSplit(dir, {
+      executable: 'agy',
+      accountHint: 'dev@example.com',
+      block: '@focused',
+      ternBin: fakeTern,
+    });
+    expect(acctSplit.ok).toBe(true);
+    expect(await readFile(logFile, 'utf8')).toContain(`split @focused right --cwd ${dir} -- env AGY_ACCOUNT=dev@example.com agy --sandbox`);
+
+    const badAcctSplit = await openOfficialAgyInTernSplit(dir, {
+      accountHint: 'bad account',
+      ternBin: fakeTern,
+    });
+    expect(badAcctSplit.ok).toBe(false);
+
+    expect(() => startAgyMicServe('agy', dir, '0.0.0.0:4713')).toThrow('loopback');
   });
 
   test('sanitizes and emits OSC 9 attention sequence only on TTY streams', () => {

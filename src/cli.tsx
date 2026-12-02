@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
-import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readlinkSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { buildFallbackAgyArgs, CLI_HELP, parseCliArgs } from './cli-args';
 import type { ChatLaunchState } from './ui';
+import { mergeLaunchWithWorkspaceProfile, WorkspaceProfilesStore } from './workspace-profiles';
 
 interface ProbeOutput {
   status: number | null;
@@ -200,29 +201,37 @@ async function main(): Promise<void> {
     return;
   }
 
+  const profileStore = new WorkspaceProfilesStore();
+  const savedWorkspaceProfile = profileStore.getSync(parsed.cwd);
+  const effectiveParsed = mergeLaunchWithWorkspaceProfile(
+    parsed,
+    savedWorkspaceProfile,
+    dir => statSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false,
+  );
+
   const initialConfig = {
-    ...(parsed.model ? { model: parsed.model } : {}),
-    ...(parsed.mode ? { mode: parsed.mode } : {}),
-    ...(parsed.thinking ? { thinking: parsed.thinking } : {}),
+    ...(effectiveParsed.model ? { model: effectiveParsed.model } : {}),
+    ...(effectiveParsed.mode ? { mode: effectiveParsed.mode } : {}),
+    ...(effectiveParsed.thinking ? { thinking: effectiveParsed.thinking } : {}),
   };
   let launch: ChatLaunchState | undefined = (
-    parsed.continueLast || parsed.conversationId || parsed.initialPrompt || parsed.maxFps !== undefined || parsed.motion !== undefined || parsed.surfaceMode !== undefined
+    effectiveParsed.continueLast || effectiveParsed.conversationId || effectiveParsed.initialPrompt || effectiveParsed.maxFps !== undefined || effectiveParsed.motion !== undefined || effectiveParsed.surfaceMode !== undefined
   ) ? {
-    ...(parsed.continueLast ? { continueLast: true } : {}),
-    ...(parsed.conversationId ? { conversationId: parsed.conversationId } : {}),
-    ...(parsed.initialPrompt ? { initialPrompt: parsed.initialPrompt } : {}),
-    ...(parsed.maxFps !== undefined ? { maxFps: parsed.maxFps } : {}),
-    ...(parsed.motion !== undefined ? { motion: parsed.motion } : {}),
-    ...(parsed.surfaceMode !== undefined ? { surfaceMode: parsed.surfaceMode } : {}),
+    ...(effectiveParsed.continueLast ? { continueLast: true } : {}),
+    ...(effectiveParsed.conversationId ? { conversationId: effectiveParsed.conversationId } : {}),
+    ...(effectiveParsed.initialPrompt ? { initialPrompt: effectiveParsed.initialPrompt } : {}),
+    ...(effectiveParsed.maxFps !== undefined ? { maxFps: effectiveParsed.maxFps } : {}),
+    ...(effectiveParsed.motion !== undefined ? { motion: effectiveParsed.motion } : {}),
+    ...(effectiveParsed.surfaceMode !== undefined ? { surfaceMode: effectiveParsed.surfaceMode } : {}),
   } : undefined;
   const { runNativeChat } = await import('./ui');
   while (true) {
     const result = await runNativeChat({
-      cwd: parsed.cwd,
+      cwd: effectiveParsed.cwd,
       executable,
-      ...(parsed.additionalDirectories.length ? { additionalDirectories: parsed.additionalDirectories } : {}),
-      ...(parsed.agentName ? { agentName: parsed.agentName } : {}),
-      ...(parsed.appendSystemPrompt !== undefined ? { appendSystemPrompt: parsed.appendSystemPrompt } : {}),
+      ...(effectiveParsed.additionalDirectories.length ? { additionalDirectories: effectiveParsed.additionalDirectories } : {}),
+      ...(effectiveParsed.agentName ? { agentName: effectiveParsed.agentName } : {}),
+      ...(effectiveParsed.appendSystemPrompt !== undefined ? { appendSystemPrompt: effectiveParsed.appendSystemPrompt } : {}),
       ...(Object.keys(initialConfig).length ? { initialConfig } : {}),
     }, launch);
     if (result.kind === 'unavailable') break;

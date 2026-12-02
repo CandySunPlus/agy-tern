@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Conversation } from '../src/model';
-import { buildTurnOutline, filterTurnOutline } from '../src/turn-outline';
+import { buildSessionResumeCommand, buildTurnForkPrompt, buildTurnOutline, filterTurnOutline } from '../src/turn-outline';
 
 describe('turn-outline indexing', () => {
   test('indexes prompts, replies, tools, thoughts, errors, and pinned filters cleanly', () => {
@@ -45,5 +45,15 @@ describe('turn-outline indexing', () => {
     expect(filterTurnOutline(outline, 'pinned', '')).toHaveLength(1);
     expect(filterTurnOutline(outline, 'all', '#2')).toHaveLength(1);
     expect(filterTurnOutline(outline, 'all', 'zero issues')).toHaveLength(1);
+
+    const forkDraft = buildTurnForkPrompt(conv.entries, conv.entries[0]!.id);
+    expect(forkDraft).toContain('turns 1-1');
+    expect(forkDraft).toContain('Inspect @src/ui.tsx for bugs');
+    expect(forkDraft).toContain('Found zero issues in render loop.');
+    expect(forkDraft).not.toContain('Run full build');
+    expect(buildTurnForkPrompt(conv.entries, 'missing-id')).toBeUndefined();
+
+    expect(buildSessionResumeCommand('sess-1', '/tmp/my repo')).toBe("agy-tern -r sess-1 --cwd '/tmp/my repo'");
+    expect(buildSessionResumeCommand('sess-1', '/tmp/demo')).toBe('agy-tern -r sess-1 --cwd /tmp/demo');
   });
 });

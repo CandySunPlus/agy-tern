@@ -58,7 +58,7 @@ import {
 } from './history';
 import { SessionNames } from './session-names';
 import { PromptTemplatesStore, type PromptTemplate } from './templates';
-import { emitProgramStatus, openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention, type ProgramStatusState } from './tern-window';
+import { emitProgramStatus, openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention, startAgyMicServe, type ManagedMicServe, type ProgramStatusState } from './tern-window';
 import {
   DEFAULT_MODEL_ID,
   DEFAULT_PREFS,
@@ -112,7 +112,7 @@ import {
   readTaskLogTail,
   type LiveProcessInfo,
 } from './task-monitor';
-import { buildTurnOutline, filterTurnOutline } from './turn-outline';
+import { buildTurnForkPrompt, buildTurnOutline, filterTurnOutline } from './turn-outline';
 import { cycleOpenSessionTab, recordOpenSessionTab, removeOpenSessionTab } from './ui-session-helpers';
 import {
   buildTaskDetailText,
@@ -186,6 +186,7 @@ import {
 } from './panels';
 import { AGY_MOTION_CSS, COMPOSER_LAYOUT_CSS } from './surface-styles';
 import { countActiveSubagents } from './subagents';
+import { WorkspaceProfilesStore, type WorkspaceProfile } from './workspace-profiles';
 
 export interface ChatLaunchState {
   draft?: Draft;
@@ -230,6 +231,9 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   let authBusy = false;
   let authTask: Promise<void> | undefined;
   const names = new SessionNames(options.cwd);
+  const profileStore = new WorkspaceProfilesStore();
+  let workspaceProfile: WorkspaceProfile | undefined = profileStore.getSync(options.cwd);
+  let micServe: ManagedMicServe | undefined;
   const transcriptStore = new TranscriptStore(options.cwd);
   const promptHistoryStore = new PromptHistoryStore(options.cwd);
   const localNames = new Map<string, string | undefined>();
@@ -1649,9 +1653,94 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     });
   }
 
+  function saveCurrentWorkspaceProfile(accountHintOverride?: string): void {
+    const curModel = modelOption(metadata.configOptions);
+    const curThinking = thinkingOption(metadata.configOptions);
+    const curMode = modeOption();
+    const nextHint = accountHintOverride !== undefined ? accountHintOverride : workspaceProfile?.accountHint;
+    void profileStore.save(options.cwd, {
+      ...(curModel ? { model: String(curModel.currentValue) } : {}),
+      ...(curThinking ? { thinking: String(curThinking.currentValue) } : {}),
+      ...(curMode ? { mode: String(curMode.currentValue) } : {}),
+      ...(options.agentName ? { agentName: options.agentName } : {}),
+      ...(options.additionalDirectories?.length ? { additionalDirectories: [...options.additionalDirectories] } : {}),
+      ...(nextHint ? { accountHint: nextHint } : {}),
+    }).then(saved => {
+      if (quitting) return;
+      workspaceProfile = saved;
+      showToast('Workspace profile saved', options.cwd);
+      render();
+    }).catch(error => {
+      if (!quitting) showToast('Could not save profile', error instanceof Error ? error.message : String(error));
+    });
+  }
+
+  function clearCurrentWorkspaceProfile(): void {
+    void profileStore.remove(options.cwd).then(() => {
+      if (quitting) return;
+      workspaceProfile = undefined;
+      showToast('Workspace profile cleared');
+      render();
+    }).catch(() => {});
+  }
+
+  function toggleMicServe(arg?: string): void {
+    const cmd = (arg ?? '').trim().toLowerCase();
+    if (cmd === 'status') {
+      showToast(
+        micServe?.running ? `Mic daemon active (${micServe.addr})` : 'Mic daemon stopped',
+        micServe?.running ? `PID ${micServe.pid ?? '?'}` : 'Run /mic start to launch agy mic-serve on 127.0.0.1:4713',
+      );
+      return;
+    }
+    const shouldStart = cmd === 'start' || cmd === 'on' ? true : (cmd === 'stop' || cmd === 'off' ? false : !micServe?.running);
+    if (!shouldStart) {
+      micServe?.stop();
+      micServe = undefined;
+      showToast('Mic daemon stopped');
+      render();
+      return;
+    }
+    if (micServe?.running) {
+      showToast('Mic daemon already active', micServe.addr);
+      return;
+    }
+    try {
+      micServe = startAgyMicServe(options.executable ?? 'agy', options.cwd, '127.0.0.1:4713', () => {
+        micServe = undefined;
+        if (!quitting) render();
+      });
+      showToast('Mic daemon started', `agy mic-serve on ${micServe.addr}`);
+      render();
+    } catch (error) {
+      showToast('Could not start mic daemon', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  function forkConversationFromTurn(entryId: string, turnNumber: number): void {
+    const forkPrompt = buildTurnForkPrompt(stateManager.getConversation().entries, entryId);
+    if (!forkPrompt) {
+      showToast('Could not fork turn', 'Turn entry not found');
+      return;
+    }
+    runSessionAction(`Forking from turn #${turnNumber}`, async connected => {
+      await persistActiveTranscript();
+      await connected.newSession();
+      void startConfigSync(connected, true, true);
+      stateManager.getActive().draft = { text: forkPrompt, cursor: forkPrompt.length };
+      closePanel();
+      phase = 'Ready';
+      showToast(`Forked from turn #${turnNumber}`, 'Review the handoff draft and press Enter to continue');
+      surface?.focus(DOCK_DRAFT_ID);
+    });
+  }
+
   function openOfficialAgySplit(catalogId: string, returnPanel?: 'plugins' | 'mcp'): void {
     if (quitting) return;
-    void openOfficialAgyInTernSplit(options.cwd, { executable: options.executable }).then(res => {
+    void openOfficialAgyInTernSplit(options.cwd, {
+      executable: options.executable,
+      ...(workspaceProfile?.accountHint ? { accountHint: workspaceProfile.accountHint } : {}),
+    }).then(res => {
       if (quitting) return;
       if (res.ok) {
         showToast(
@@ -2404,6 +2493,36 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             next ? 'Live Follow Split enabled' : 'Live Follow Split disabled',
             next ? 'Modified files and image artifacts will open in a Tern preview split' : undefined,
           );
+          return;
+        }
+        case 'profile': {
+          const trimmed = args.trim();
+          if (trimmed.toLowerCase() === 'save') {
+            saveCurrentWorkspaceProfile();
+            closePanel();
+            return;
+          }
+          if (trimmed.toLowerCase() === 'clear' || trimmed.toLowerCase() === 'reset') {
+            clearCurrentWorkspaceProfile();
+            closePanel();
+            return;
+          }
+          if (/^account\s+/i.test(trimmed)) {
+            const email = trimmed.replace(/^account\s+/i, '').trim();
+            if (!email || !email.includes('@') || /\s/.test(email)) {
+              showToast('Invalid account email', 'Usage: /profile account user@domain.com');
+              return;
+            }
+            saveCurrentWorkspaceProfile(email);
+            closePanel();
+            return;
+          }
+          openPanel({ kind: 'profile' });
+          return;
+        }
+        case 'mic': {
+          closePanel();
+          toggleMicServe(args);
           return;
         }
         case 'agy': handoffToOfficialAgy('Opened official agy CLI via /agy'); return;
@@ -3235,6 +3354,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         render();
         surface?.focus(DOCK_DRAFT_ID);
       },
+      onForkFromTurn: forkConversationFromTurn,
+      workspaceProfile,
+      onSaveWorkspaceProfile: () => saveCurrentWorkspaceProfile(),
+      onClearWorkspaceProfile: clearCurrentWorkspaceProfile,
       onMoveQueued: (fromIdx, toIdx) => {
         if (stateManager.moveQueued(fromIdx, toIdx)) render();
       },
@@ -4073,6 +4196,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 ],
               )}
               onClick={() => { if (!permission && !authBusy) openPanel({ kind: 'agents' }); }} />}
+            {micServe?.running && <seg key="mic" side="right" priority={3} icon="mic" tone="accent"
+              text="Mic"
+              title={`agy mic-serve active on ${micServe.addr} (click or /mic stop)`}
+              onClick={() => toggleMicServe('stop')} />}
             {userPrefs.followEditsInSplit && <seg key="follow" side="right" priority={4} icon="split" tone="accent"
               text="Follow"
               title="Live Follow Split active (click or type /follow to toggle off)"
@@ -4635,9 +4762,9 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           }
           continue;
         }
-        if ((current.kind === 'report' || current.kind === 'account' || current.kind === 'account-switch' || current.kind === 'permissions' || current.kind === 'keys' || current.kind === 'context' || current.kind === 'remote-control') &&
+        if ((current.kind === 'report' || current.kind === 'account' || current.kind === 'account-switch' || current.kind === 'permissions' || current.kind === 'keys' || current.kind === 'context' || current.kind === 'remote-control' || current.kind === 'profile') &&
           (key.name === 'page_up' || key.name === 'page_down' || key.name === 'home' || key.name === 'end' ||
-            ((current.kind === 'keys' || current.kind === 'context' || current.kind === 'remote-control') && (key.name === 'up' || key.name === 'down')))) {
+            ((current.kind === 'keys' || current.kind === 'context' || current.kind === 'remote-control' || current.kind === 'profile') && (key.name === 'up' || key.name === 'down')))) {
           surface.scroll('layer.panel.overlay-scroll',
             key.name === 'up' ? 'line-up'
               : key.name === 'down' ? 'line-down'
@@ -5103,6 +5230,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         replayCoordinator.dispose();
         renderController?.dispose();
         pathPresenceCache.clear();
+        micServe?.stop();
+        micServe = undefined;
         emitProgramStatus('idle');
       }
     }

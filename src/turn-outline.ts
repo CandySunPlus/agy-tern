@@ -70,3 +70,41 @@ export function filterTurnOutline(
     return haystack.includes(needle);
   });
 }
+
+function shellQuote(value: string): string {
+  if (/^[A-Za-z0-9_./:@+-]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/** Build a portable CLI resume command for a saved conversation. */
+export function buildSessionResumeCommand(sessionId: string, cwd?: string): string {
+  const cleanId = sessionId.trim();
+  const base = `agy-tern -r ${shellQuote(cleanId)}`;
+  return cwd?.trim() ? `${base} --cwd ${shellQuote(cwd.trim())}` : base;
+}
+
+/** Build a concise structured handoff prompt for forking a new session from a selected turn. */
+export function buildTurnForkPrompt(
+  entries: readonly TranscriptEntry[],
+  upToEntryId: string,
+  maxChars = 3_200,
+): string | undefined {
+  const outline = buildTurnOutline(entries);
+  const stopIdx = outline.findIndex(item => item.entryId === upToEntryId);
+  if (stopIdx < 0) return undefined;
+  const slice = outline.slice(0, stopIdx + 1);
+  const lines: string[] = [
+    `Continuing from forked conversation context (turns 1-${slice.length}):`,
+    '',
+  ];
+  for (const item of slice) {
+    lines.push(`Turn #${item.turnNumber} user: ${singleLineSnippet(item.promptText, 240) || '(image prompt)'}`);
+    if (item.replyPreview) {
+      lines.push(`Turn #${item.turnNumber} assistant: ${singleLineSnippet(item.replyPreview, 240)}`);
+    }
+  }
+  lines.push('', 'Next instruction from this branch:');
+  const full = lines.join('\n');
+  if (full.length <= maxChars) return full;
+  return `${full.slice(0, maxChars - 36).trimEnd()}\n...\n\nNext instruction from this branch:`;
+}

@@ -286,6 +286,16 @@ if (existsSync(path)) {
   if (raw) data = JSON.parse(raw);
 }
 if (!data.agent_command) data.agent_command = "agy-tern";
+if (!data.agents || typeof data.agents !== "object") data.agents = {};
+if (!Array.isArray(data.agents.custom)) data.agents.custom = [];
+if (!data.agents.custom.some(item => item && (item.id === "agy-acp" || item.command === "agy"))) {
+  data.agents.custom.push({
+    id: "agy-acp",
+    name: "Antigravity (ACP)",
+    command: "agy",
+    args: ["acp", "--sandbox"],
+  });
+}
 if (!data.keybinds || typeof data.keybinds !== "object") data.keybinds = {};
 if (!Object.prototype.hasOwnProperty.call(data.keybinds, "ctrl+a")) {
   data.keybinds["ctrl+a"] = "agy-tern-bridge.ctrl-a";

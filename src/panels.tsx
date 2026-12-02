@@ -14,8 +14,9 @@ import { parseQuotaReport } from './reports';
 import type { SessionPreview } from './history';
 import type { QueuedPrompt } from './session-state';
 import type { PromptTemplate } from './templates';
-import { buildTurnOutline, filterTurnOutline } from './turn-outline';
+import { buildSessionResumeCommand, buildTurnOutline, filterTurnOutline } from './turn-outline';
 import { formatAccountSnapshot } from './ui-session-helpers';
+import type { WorkspaceProfile } from './workspace-profiles';
 import {
   DEFAULT_MODEL_ID,
   DEFAULT_PREFS,
@@ -112,6 +113,7 @@ export type Panel =
   | { kind: 'plugin-import' }
   | { kind: 'context' }
   | { kind: 'remote-control' }
+  | { kind: 'profile' }
   | { kind: 'confirm'; title: string; detail: string; actionLabel: string; returnTo?: Panel; onConfirm(): void }
   | { kind: 'inspect'; title: string; subtitle?: string; item: InspectTarget }
   | { kind: 'keys' }
@@ -242,6 +244,10 @@ export interface PanelRenderContext {
   onJumpToTurn?(entryId: string, turnNumber: number): void;
   onTogglePinTurn?(entryId: string): void;
   onReusePrompt?(text: string): void;
+  onForkFromTurn?(entryId: string, turnNumber: number): void;
+  workspaceProfile?: WorkspaceProfile;
+  onSaveWorkspaceProfile?(): void;
+  onClearWorkspaceProfile?(): void;
   onMoveQueued?(fromIdx: number, toIdx: number): void;
   onPullQueued?(idx: number): void;
   onDropQueued?(idx: number): void;
@@ -543,6 +549,7 @@ function renderSessionsPicker(ctx: PanelRenderContext): JSX.Element {
         disabled: (cannotSwitch || !highlighted || highlighted.sessionId === ctx.activeSessionId) ? (true as const) : undefined }] : []),
       ...(ctx.onInspectConversationsStorage ? [{ id: 'storage', label: 'Storage', disabled: cannotSwitch ? (true as const) : undefined }] : []),
       ...(ctx.onCompactConversations ? [{ id: 'compact', label: 'Compact', disabled: cannotSwitch ? (true as const) : undefined }] : []),
+      { id: 'copyLink', label: 'Copy resume cmd', disabled: !highlighted ? (true as const) : undefined },
       { id: 'close', label: 'Close', keys: ['esc'] },
       { id: 'open', label: 'Open', primary: true, keys: ['enter'],
         disabled: (cannotSwitch || !highlighted || (highlighted.sessionId !== ctx.activeSessionId && !ctx.agent?.capabilities.loadSession)) ? (true as const) : undefined },
@@ -571,6 +578,9 @@ function renderSessionsPicker(ctx: PanelRenderContext): JSX.Element {
       },
       compact: () => {
         if (!cannotSwitch) ctx.onCompactConversations?.();
+      },
+      copyLink: () => {
+        if (highlighted) ctx.onCopy(buildSessionResumeCommand(highlighted.sessionId, highlighted.cwd ?? ctx.options.cwd));
       },
       open: () => {
         if (highlighted && !cannotSwitch) ctx.onOpenConversation(highlighted.sessionId, 'load');
@@ -874,6 +884,7 @@ function renderTurnsPicker(ctx: PanelRenderContext): JSX.Element {
     actions={[
       { id: 'pin', label: highlighted?.pinned ? 'Unpin' : 'Pin turn', disabled: !highlighted ? (true as const) : undefined },
       { id: 'reuse', label: 'Reuse prompt', disabled: !highlighted ? (true as const) : undefined },
+      ...(ctx.onForkFromTurn ? [{ id: 'fork', label: 'Fork from turn', disabled: (!highlighted || ctx.busy || ctx.disconnected || !ctx.agent) ? (true as const) : undefined }] : []),
       { id: 'close', label: 'Close', keys: ['esc'] },
       { id: 'jump', label: 'Jump to turn', primary: true, keys: ['enter'], disabled: !highlighted ? (true as const) : undefined },
     ]}
@@ -893,6 +904,11 @@ function renderTurnsPicker(ctx: PanelRenderContext): JSX.Element {
         if (highlighted) {
           ctx.onClosePanel();
           ctx.onReusePrompt?.(highlighted.promptText);
+        }
+      },
+      fork: () => {
+        if (highlighted && !ctx.busy && !ctx.disconnected && ctx.agent) {
+          ctx.onForkFromTurn?.(highlighted.entryId, highlighted.turnNumber);
         }
       },
       jump: () => {
@@ -2249,6 +2265,56 @@ function renderRemoteControlOverlay(ctx: PanelRenderContext): JSX.Element {
   </overlay>;
 }
 
+function renderProfileOverlay(ctx: PanelRenderContext): JSX.Element {
+  const saved = ctx.workspaceProfile;
+  const liveModel = modelOption(ctx.metadata.configOptions);
+  const liveThinking = thinkingOption(ctx.metadata.configOptions);
+  const liveMode = ctx.modeOption;
+  return <overlay key="panel" head="Workspace profile preset" icon="sliders" modal size={ctx.rLayout.panelSize}
+    {...({ lightDismiss: true } as Record<string, unknown>)}
+    meta={saved ? `Saved preset (${ctx.workspaceName})` : `No saved preset for ${ctx.workspaceName}`}
+    end={<button keys={['esc']} variant="quiet" onClick={ctx.onClosePanel}>Close</button>}
+    foot={<row gap="xs" justify="between" align="center" wrap>
+      <text><span s="muted">Stored locally in profiles.json (0600, zero credentials). Tip: /profile account email@domain.com</span></text>
+      <row gap="xs">
+        {saved && ctx.onClearWorkspaceProfile && <button size="sm" variant="danger" onClick={ctx.onClearWorkspaceProfile}>
+          Clear profile
+        </button>}
+        {ctx.onSaveWorkspaceProfile && <button size="sm" variant="primary" onClick={ctx.onSaveWorkspaceProfile}>
+          Save current setup
+        </button>}
+      </row>
+    </row>}>
+    <scroll key="overlay-scroll" bar="always" max={{ h: ctx.rLayout.inspectBodyMaxH }}>
+      <col gap="md">
+        <section head="Saved Workspace Defaults (Applied on Startup)">
+          {saved ? <kv items={[
+            { k: 'Workspace', v: ctx.options.cwd },
+            ...(saved.model ? [{ k: 'Model', v: saved.model }] : []),
+            ...(saved.thinking ? [{ k: 'Thinking effort', v: saved.thinking }] : []),
+            ...(saved.mode ? [{ k: 'Mode', v: saved.mode }] : []),
+            ...(saved.agentName ? [{ k: 'Agent profile', v: saved.agentName }] : []),
+            ...(saved.additionalDirectories?.length ? [{ k: 'Extra dirs (--add-dir)', v: saved.additionalDirectories.join(', ') }] : []),
+            ...(saved.accountHint ? [{ k: 'Plugin account hint (AGY_ACCOUNT)', v: saved.accountHint }] : []),
+            { k: 'Updated', v: saved.updatedAt },
+          ]} /> : <text wrap="word"><span s="muted">
+            No preset saved for this folder yet. Click Save current setup (or run /profile save) to remember the active model, effort, mode, and --add-dir roots for this workspace. Explicit CLI flags always override saved presets.
+          </span></text>}
+        </section>
+        <section head="Current Live Session">
+          <kv items={[
+            { k: 'Model', v: liveModel ? `${configLabel(liveModel)} (${liveModel.currentValue})` : 'Not reported' },
+            { k: 'Thinking effort', v: liveThinking ? `${configLabel(liveThinking)} (${liveThinking.currentValue})` : 'Not reported' },
+            { k: 'Mode', v: liveMode ? `${configLabel(liveMode)} (${liveMode.currentValue})` : 'Not reported' },
+            { k: 'Agent profile', v: ctx.options.agentName ?? 'Default' },
+            { k: 'Extra dirs', v: ctx.options.additionalDirectories?.length ? ctx.options.additionalDirectories.join(', ') : 'None' },
+          ]} />
+        </section>
+      </col>
+    </scroll>
+  </overlay>;
+}
+
 /** Render the active modal picker, prefs window, report overlay, or inspector dialog. */
 export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
   const currentPanel = ctx.panel;
@@ -2258,6 +2324,7 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
   if (currentPanel.kind === 'commits') return renderCommitsOverlay(ctx);
   if (currentPanel.kind === 'context') return renderContextOverlay(ctx);
   if (currentPanel.kind === 'remote-control') return renderRemoteControlOverlay(ctx);
+  if (currentPanel.kind === 'profile') return renderProfileOverlay(ctx);
   const config = currentPanel.kind === 'config' ? ctx.metadata.configOptions.find(option => option.id === currentPanel.id) : undefined;
   if (currentPanel.kind === 'config' && config?.type === 'select') return renderSelectConfigPicker(ctx, config);
   if (currentPanel.kind === 'commands') return renderCommandsPicker(ctx);

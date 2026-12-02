@@ -109,7 +109,7 @@ export async function runCommandInTernSplit(
 /** Launch the official `agy` CLI side-by-side inside a Tern split pane (for `/plugin` OAuth sign-in) without closing agy-tern. */
 export async function openOfficialAgyInTernSplit(
   cwd: string,
-  options: { executable?: string; mode?: 'right' | 'down'; block?: string; ternBin?: string } = {},
+  options: { executable?: string; mode?: 'right' | 'down'; block?: string; ternBin?: string; accountHint?: string } = {},
 ): Promise<TernOpenResult> {
   const execBin = (options.executable ?? 'agy').trim();
   if (!execBin || execBin.startsWith('-') || /[\0-\u001f\u007f]/.test(execBin)) {
@@ -119,11 +119,62 @@ export async function openOfficialAgyInTernSplit(
   if (!ternPath) {
     return { ok: false, error: '`tern` CLI not found on PATH.' };
   }
+  const account = options.accountHint?.trim();
+  if (account && (/\s/.test(account) || /[\0-\u001f\u007f]/.test(account) || !account.includes('@'))) {
+    return { ok: false, error: `Invalid AGY_ACCOUNT email hint: ${account}` };
+  }
   const mode = options.mode ?? 'right';
   const block = options.block?.trim() || process.env.TERN_PANE?.trim() || '@focused';
   const workdir = resolve(cwd);
-  const args = ['split', block, mode, '--cwd', workdir, '--', execBin, '--sandbox'];
+  const cmdArgs = account
+    ? ['env', `AGY_ACCOUNT=${account}`, execBin, '--sandbox']
+    : [execBin, '--sandbox'];
+  const args = ['split', block, mode, '--cwd', workdir, '--', ...cmdArgs];
   return runTernSubcommand(ternPath, args, workdir, '`tern split` timed out.', `${execBin} --sandbox`);
+}
+
+export interface ManagedMicServe {
+  readonly addr: string;
+  readonly pid?: number;
+  readonly running: boolean;
+  stop(): void;
+}
+
+/** Start official `agy mic-serve` bound strictly to loopback (`127.0.0.1`). */
+export function startAgyMicServe(
+  executable: string,
+  cwd: string,
+  addr = '127.0.0.1:4713',
+  onExit?: (code: number | null) => void,
+): ManagedMicServe {
+  const cleanAddr = addr.trim();
+  if (!/^127\.0\.0\.1:\d{2,5}$/.test(cleanAddr)) {
+    throw new Error('`agy mic-serve` must bind strictly to loopback 127.0.0.1:<port>.');
+  }
+  const child = spawn(executable, ['mic-serve', '--addr', cleanAddr], {
+    cwd,
+    stdio: ['ignore', 'ignore', 'ignore'],
+    windowsHide: true,
+  });
+  let alive = true;
+  child.once('exit', code => {
+    alive = false;
+    onExit?.(code);
+  });
+  child.once('error', () => {
+    alive = false;
+    onExit?.(1);
+  });
+  return {
+    addr: cleanAddr,
+    get pid() { return alive ? child.pid : undefined; },
+    get running() { return alive; },
+    stop() {
+      if (!alive) return;
+      alive = false;
+      try { child.kill('SIGTERM'); } catch {}
+    },
+  };
 }
 
 function sanitizeOscText(value: string): string {
