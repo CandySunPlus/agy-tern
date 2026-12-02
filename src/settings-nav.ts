@@ -11,6 +11,7 @@ import {
   type DiffMode,
   type MotionPref,
   type SurfaceFontPref,
+  type SurfaceModePref,
   type ToolDisplay,
   type TranscriptDensity,
   type UserPrefs,
@@ -351,6 +352,30 @@ export function buildSettingsViewData(input: SettingsViewInput): SettingsViewDat
           },
         },
         {
+          id: 'surfaceMode',
+          label: 'Surface mode (applies on restart)',
+          hint: 'Screen uses dedicated scroll layout; Native Tern Chat unlocks Reader/Spine/Console styles and Fold Work',
+          changed: userPrefs.surfaceMode !== DEFAULT_PREFS.surfaceMode,
+          defaultLabel: DEFAULT_PREFS.surfaceMode,
+          control: {
+            k: 'choice',
+            value: userPrefs.surfaceMode,
+            style: 'segmented',
+            options: [
+              { value: 'screen', label: 'Screen' },
+              { value: 'native-chat', label: 'Native Chat' },
+            ],
+          },
+        },
+        {
+          id: 'followEditsInSplit',
+          label: 'Follow file edits & artifacts in Tern split',
+          hint: 'Automatically open modified files or generated images in a side preview split (toggle anytime with /follow)',
+          changed: userPrefs.followEditsInSplit !== DEFAULT_PREFS.followEditsInSplit,
+          defaultLabel: DEFAULT_PREFS.followEditsInSplit ? 'On' : 'Off',
+          control: { k: 'switch', on: userPrefs.followEditsInSplit },
+        },
+        {
           id: 'resetPrefs',
           label: 'Reset local UI preferences',
           hint: 'Restore default transcript and composer settings without touching agy session config',
@@ -536,6 +561,7 @@ const VALID_TOOL_DISPLAYS = new Set<ToolDisplay>(['compact', 'expanded']);
 const VALID_DENSITIES = new Set<TranscriptDensity>(['comfortable', 'compact']);
 const VALID_MOTIONS = new Set<MotionPref>(['auto', 'full', 'reduced']);
 const VALID_SURFACE_FONTS = new Set<SurfaceFontPref>(['sans', 'mono']);
+const VALID_SURFACE_MODES = new Set<SurfaceModePref>(['screen', 'native-chat']);
 const BOOLEAN_PREF_KEYS = new Set<keyof UserPrefs>([
   'thoughtExpanded',
   'showTimestamps',
@@ -545,6 +571,7 @@ const BOOLEAN_PREF_KEYS = new Set<keyof UserPrefs>([
   'showKeyLegend',
   'showSessionTabs',
   'ctrlASelectsAll',
+  'followEditsInSplit',
 ]);
 
 /** Convert a local preference row update into a validated Partial<UserPrefs> patch. */
@@ -566,6 +593,9 @@ export function patchForLocalPrefChange(
   }
   if (rowId === 'surfaceFont' && typeof event.value === 'string' && VALID_SURFACE_FONTS.has(event.value as SurfaceFontPref)) {
     return { surfaceFont: event.value as SurfaceFontPref };
+  }
+  if (rowId === 'surfaceMode' && typeof event.value === 'string' && VALID_SURFACE_MODES.has(event.value as SurfaceModePref)) {
+    return { surfaceMode: event.value as SurfaceModePref };
   }
   if (rowId === 'composerLines') {
     const n = Number(event.value);

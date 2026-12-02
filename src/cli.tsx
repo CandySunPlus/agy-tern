@@ -206,13 +206,14 @@ async function main(): Promise<void> {
     ...(parsed.thinking ? { thinking: parsed.thinking } : {}),
   };
   let launch: ChatLaunchState | undefined = (
-    parsed.continueLast || parsed.conversationId || parsed.initialPrompt || parsed.maxFps !== undefined || parsed.motion !== undefined
+    parsed.continueLast || parsed.conversationId || parsed.initialPrompt || parsed.maxFps !== undefined || parsed.motion !== undefined || parsed.surfaceMode !== undefined
   ) ? {
     ...(parsed.continueLast ? { continueLast: true } : {}),
     ...(parsed.conversationId ? { conversationId: parsed.conversationId } : {}),
     ...(parsed.initialPrompt ? { initialPrompt: parsed.initialPrompt } : {}),
     ...(parsed.maxFps !== undefined ? { maxFps: parsed.maxFps } : {}),
     ...(parsed.motion !== undefined ? { motion: parsed.motion } : {}),
+    ...(parsed.surfaceMode !== undefined ? { surfaceMode: parsed.surfaceMode } : {}),
   } : undefined;
   const { runNativeChat } = await import('./ui');
   while (true) {

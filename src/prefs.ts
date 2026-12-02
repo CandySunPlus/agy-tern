@@ -10,6 +10,7 @@ export type ComposerLines = 4 | 6 | 10;
 export type TranscriptDensity = 'comfortable' | 'compact';
 export type MotionPref = 'auto' | 'full' | 'reduced';
 export type SurfaceFontPref = 'sans' | 'mono';
+export type SurfaceModePref = 'screen' | 'native-chat';
 
 export const DEFAULT_MODEL_ID = 'gemini-4-hydrogen';
 export const DEFAULT_THINKING_ID = 'high';
@@ -22,6 +23,8 @@ export interface UserPrefs {
   showSessionTabs: boolean;
   ctrlASelectsAll: boolean;
   surfaceFont: SurfaceFontPref;
+  surfaceMode: SurfaceModePref;
+  followEditsInSplit: boolean;
   composerLines: ComposerLines;
   transcriptDensity: TranscriptDensity;
   showTimestamps: boolean;
@@ -42,6 +45,8 @@ export const DEFAULT_PREFS: Readonly<UserPrefs> = Object.freeze({
   showSessionTabs: true,
   ctrlASelectsAll: false,
   surfaceFont: 'sans',
+  surfaceMode: 'screen',
+  followEditsInSplit: false,
   composerLines: 6,
   transcriptDensity: 'comfortable',
   showTimestamps: true,
@@ -66,6 +71,8 @@ export function normalizePrefs(raw: unknown): UserPrefs {
   const showSessionTabs = typeof raw.showSessionTabs === 'boolean' ? raw.showSessionTabs : DEFAULT_PREFS.showSessionTabs;
   const ctrlASelectsAll = typeof raw.ctrlASelectsAll === 'boolean' ? raw.ctrlASelectsAll : DEFAULT_PREFS.ctrlASelectsAll;
   const surfaceFont: SurfaceFontPref = raw.surfaceFont === 'mono' ? 'mono' : 'sans';
+  const surfaceMode: SurfaceModePref = raw.surfaceMode === 'native-chat' ? 'native-chat' : 'screen';
+  const followEditsInSplit = typeof raw.followEditsInSplit === 'boolean' ? raw.followEditsInSplit : DEFAULT_PREFS.followEditsInSplit;
   const composerLines: ComposerLines = raw.composerLines === 4 || raw.composerLines === 10 ? raw.composerLines : 6;
   const transcriptDensity: TranscriptDensity = raw.transcriptDensity === 'compact' ? 'compact' : 'comfortable';
   const showTimestamps = typeof raw.showTimestamps === 'boolean' ? raw.showTimestamps : DEFAULT_PREFS.showTimestamps;
@@ -90,6 +97,8 @@ export function normalizePrefs(raw: unknown): UserPrefs {
     showSessionTabs,
     ctrlASelectsAll,
     surfaceFont,
+    surfaceMode,
+    followEditsInSplit,
     composerLines,
     transcriptDensity,
     showTimestamps,

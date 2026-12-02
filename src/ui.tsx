@@ -1,7 +1,7 @@
 /** @jsxImportSource @stencil-hq/tern */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
-import { connect, type DiffHunk, type EditEvent, type JSX, type Renderable, type Session, type Surface, type Tone } from '@stencil-hq/tern';
+import { connect, type DiffHunk, type EditEvent, type JSX, type Renderable, type SendEvent, type Session, type Surface, type Tone } from '@stencil-hq/tern';
 import type { AuthMethodTerminal, SessionConfigOption, SessionInfo } from '@agentclientprotocol/sdk';
 import { connectAgent } from './agent';
 import { terminalLoginProblem, type AgentAuthentication, type AgentMetadata, type AgentOptions, type AgentSession, type ConnectionStage, type ElicitationPrompt, type PermissionPrompt, type ResourceAttachment } from './contracts';
@@ -66,6 +66,7 @@ import {
   PrefsStore,
   type DiffMode,
   type MotionPref,
+  type SurfaceModePref,
   type UserPrefs,
 } from './prefs';
 import {
@@ -196,6 +197,7 @@ export interface ChatLaunchState {
   initialPrompt?: string;
   maxFps?: number;
   motion?: MotionPref;
+  surfaceMode?: SurfaceModePref;
 }
 
 export type NativeChatResult =
@@ -2540,6 +2542,38 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     });
   }
 
+  function handleExternalSend(event?: SendEvent): void {
+    const incoming = event?.text;
+    if (typeof incoming === 'string' && incoming.trim()) {
+      if (changingConfig || sessionOperation || authBusy || permissions.length || !agent || disconnected) return;
+      const text = incoming;
+      if (text.trimStart().startsWith('/')) {
+        const match = resolveCommand(text, availableCommands());
+        if (match && (!busy || match.command.local)) {
+          chooseCommand(match.command, match.args);
+          return;
+        }
+      }
+      const trimmed = text.trim();
+      if (trimmed && promptHistory.at(-1) !== trimmed) {
+        promptHistory.push(trimmed);
+        if (promptHistory.length > 50) promptHistory.splice(0, promptHistory.length - 50);
+        void promptHistoryStore.append(trimmed).then(merged => {
+          if (!quitting && merged.length) promptHistory.splice(0, promptHistory.length, ...merged);
+        }).catch(() => {});
+      }
+      if (busy) {
+        stateManager.enqueuePrompt({ text, files: [], dirs: [], images: [] });
+        showToast('Queued prompt from Tern', trimmed.slice(0, 60));
+        render();
+        return;
+      }
+      submitPrompt(text, [], [], []);
+      return;
+    }
+    send();
+  }
+
   function send(): void {
     if (changingConfig || sessionOperation || authBusy || permissions.length) return;
     const st = stateManager.getActive();
@@ -3473,7 +3507,43 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       renderedEntries.push(record);
       return record.node;
     };
+    const useNativeChat = (launch?.surfaceMode ?? userPrefs.surfaceMode) === 'native-chat';
+    const transcriptBody = <>
+      {hiddenCount > 0 && <row key="older-history" justify="between" align="center" gap="sm" wrap>
+        <text><span s="muted">{hiddenCount} earlier {hiddenCount === 1 ? 'entry' : 'entries'} hidden for speed</span></text>
+        <row gap="xs">
+          <button size="sm" variant="quiet" onClick={() => { st.historyVisibleCount += 50; render(); }}>Load 50 more</button>
+          <button size="sm" variant="quiet" onClick={() => { st.historyVisibleCount = totalEntries; render(); }}>Show all ({totalEntries})</button>
+        </row>
+      </row>}
+      {visibleEntries.length ? visibleEntries.map(renderEntryNode) :
+        <col key="empty-wrap" {...(useNativeChat ? ({ chatPart: 'welcome' } as Record<string, unknown>) : {})} gap={layout.compactEmpty ? 'sm' : 'md'} align="center">
+          {!agent && !disconnected && <row key="startup-progress" gap="sm" align="center">
+            <spinner style="orbit" />
+            <shimmer mode="classic" text={startupStageLabel(connectionStage)} />
+            <elapsed age={hudAgeMs} />
+          </row>}
+          {!layout.compactEmpty && antigravityLogoBlob && <avatar key="agy-brand" role="agy.brand.avatar" variant="square" size="lg" blob={antigravityLogoBlob} text="AG" seed="antigravity" title="Antigravity (agy acp)" />}
+          <empty icon={layout.compactEmpty ? undefined : antigravityLogoBlob ? '' : 'tern'} title={agent ? 'Ask Antigravity about this project' : disconnected ? 'Antigravity is unavailable' : 'Connecting to Antigravity'}
+            text={layout.compactEmpty ? (agent ? 'Use / for commands or @ for files & dirs.' : disconnected ? 'Open /account to sign in.' : startupStageLabel(connectionStage)) : (agent ? 'Type / for commands or @ to attach files, directories, and images (including gitignored entries). Thoughts, diffs, and one-time approvals appear here.' :
+              disconnected ? 'Open /account to sign in, or Quit to return to your shell.' : 'Initializing ACP subprocess, verifying shared agy authentication, and opening session...')} />
+          {agent && !disconnected && !permission && rowsNow >= 20 && <suggestions variant="chips"
+            items={[
+              { id: 'explain', text: 'Summarize this project structure', icon: 'compass' },
+              { id: 'changes', text: 'Review /changes', icon: 'diff' },
+              { id: 'settings', text: 'Open /settings', icon: 'settings' },
+              { id: 'sessions', text: 'Open /sessions', icon: 'history' },
+            ]}
+            onActivate={event => {
+              if (event.item === 'settings') openPanel({ kind: 'settings' });
+              else if (event.item === 'sessions') openPanel({ kind: 'sessions' });
+              else if (event.item === 'changes') openPanel({ kind: 'changes' });
+              else if (event.item === 'explain') submitPrompt('Summarize this project structure.');
+            }} />}
+        </col>}
+    </>;
     const canSendQueueHead = !busy && !permission && !changingConfig && !sessionOperation && !authBusy && !!agent && !disconnected;
+    const canSendExternal = Boolean(agent && !disconnected && !authBusy && !permissions.length && !changingConfig && !sessionOperation);
     const view: Renderable = {
       main: <col>
         {userPrefs.showSessionTabs && openSessionTabs.length > 1 && rowsNow >= 18 && <row key="session-tabs" role="agy.tabs" gap="xs" align="center" wrap>
@@ -3492,41 +3562,12 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             disabled={(busy || !!permission || !!sessionOperation || !agent || disconnected) && 'Wait until current turn finishes'}
             onClick={newConversation}>New</button>
         </row>}
-        <scroll key="conversation" role="agy.conversation" bar="always" stick={visibleEntries.length ? 'end' : undefined}
-          max={session?.caps.features.includes('styles') ? undefined : { h: layout.scrollMaxH }} gap="md" aria="Conversation">
-          {hiddenCount > 0 && <row key="older-history" justify="between" align="center" gap="sm" wrap>
-            <text><span s="muted">{hiddenCount} earlier {hiddenCount === 1 ? 'entry' : 'entries'} hidden for speed</span></text>
-            <row gap="xs">
-              <button size="sm" variant="quiet" onClick={() => { st.historyVisibleCount += 50; render(); }}>Load 50 more</button>
-              <button size="sm" variant="quiet" onClick={() => { st.historyVisibleCount = totalEntries; render(); }}>Show all ({totalEntries})</button>
-            </row>
-          </row>}
-          {visibleEntries.length ? visibleEntries.map(renderEntryNode) :
-            <col key="empty-wrap" gap={layout.compactEmpty ? 'sm' : 'md'} align="center">
-              {!agent && !disconnected && <row key="startup-progress" gap="sm" align="center">
-                <spinner style="orbit" />
-                <shimmer mode="classic" text={startupStageLabel(connectionStage)} />
-                <elapsed age={hudAgeMs} />
-              </row>}
-              {!layout.compactEmpty && antigravityLogoBlob && <avatar key="agy-brand" role="agy.brand.avatar" variant="square" size="lg" blob={antigravityLogoBlob} text="AG" seed="antigravity" title="Antigravity (agy acp)" />}
-              <empty icon={layout.compactEmpty ? undefined : antigravityLogoBlob ? '' : 'tern'} title={agent ? 'Ask Antigravity about this project' : disconnected ? 'Antigravity is unavailable' : 'Connecting to Antigravity'}
-                text={layout.compactEmpty ? (agent ? 'Use / for commands or @ for files & dirs.' : disconnected ? 'Open /account to sign in.' : startupStageLabel(connectionStage)) : (agent ? 'Type / for commands or @ to attach files, directories, and images (including gitignored entries). Thoughts, diffs, and one-time approvals appear here.' :
-                  disconnected ? 'Open /account to sign in, or Quit to return to your shell.' : 'Initializing ACP subprocess, verifying shared agy authentication, and opening session...')} />
-              {agent && !disconnected && !permission && rowsNow >= 20 && <suggestions variant="chips"
-                items={[
-                  { id: 'explain', text: 'Summarize this project structure', icon: 'compass' },
-                  { id: 'changes', text: 'Review /changes', icon: 'diff' },
-                  { id: 'settings', text: 'Open /settings', icon: 'settings' },
-                  { id: 'sessions', text: 'Open /sessions', icon: 'history' },
-                ]}
-                onActivate={event => {
-                  if (event.item === 'settings') openPanel({ kind: 'settings' });
-                  else if (event.item === 'sessions') openPanel({ kind: 'sessions' });
-                  else if (event.item === 'changes') openPanel({ kind: 'changes' });
-                  else if (event.item === 'explain') submitPrompt('Summarize this project structure.');
-                }} />}
-            </col>}
-        </scroll>
+        {useNativeChat
+          ? <col key="conversation" role="agy.conversation" gap="md" aria="Conversation">{transcriptBody}</col>
+          : <scroll key="conversation" role="agy.conversation" bar="always" stick={visibleEntries.length ? 'end' : undefined}
+            max={session?.caps.features.includes('styles') ? undefined : { h: layout.scrollMaxH }} gap="md" aria="Conversation">
+            {transcriptBody}
+          </scroll>}
       </col>,
       dock: <col align="center" gap="none">
         <col key="shell" role="agy.dock.center" max={{ w: '92ch' }} gap="xs">
@@ -3581,7 +3622,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             name={approvalSummary.name}
             target={approvalSummary.target}
             targetKind={approvalSummary.targetKind}
-            status="pending" note="Approval required">
+            status="ask" note="Approval required">
             <text>Choose a one-time permission for this tool. Tab selects a choice; Ctrl+Y allows, Ctrl+N denies. Enter never approves.</text>
             <scroll bar="always" max={{ h: layout.approvalBodyMaxH }}>
               <ToolBody call={approvalCall} cwd={options.cwd} showRawInput={approvalSummary.showRawInput}
@@ -3773,6 +3814,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 grow={1} aria="Message to Antigravity" text={st.draft.text} cursor={st.draft.cursor} anchor={st.draft.anchor}
                 placeholder={disconnected ? 'Use /account to sign in, or draft a message' : busy ? 'Draft your next message' : 'Message Antigravity, / for commands, @ for files & dirs'}
                 readonly={authBusy} maxLines={layout.composerMaxLines} variant="well"
+                {...({ sendable: canSendExternal } as Record<string, unknown>)}
                 onFocus={() => surface?.focus(DOCK_DRAFT_ID)}
                 onEdit={event => {
                   if (!authBusy) {
@@ -3799,7 +3841,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                   }
                 }}
                 onUndo={() => { if (!authBusy) applyUndo(); }}
-                onSend={send}
+                onSend={handleExternalSend}
                 onAction={{ send, stop }} />
             </row>
             <row key="composer-bar" role="omp.composer.bar" {...({ composerPart: 'bar' } as Record<string, unknown>)} justify="between" align="center" gap="sm">
@@ -4035,10 +4077,13 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   process.stdin.on('error', inputError);
   signal.addEventListener('abort', quit, { once: true });
   try {
-    session = await connect({ app: 'agy-tern', features: ['edit', 'undo'], exitHooks: false });
+    session = await connect({ app: 'agy-tern', features: ['edit', 'undo', 'send'], exitHooks: false });
     if (!session) return quitting ? outcome : { kind: 'unavailable' };
     if (signal.aborted || quitting) return outcome;
-    surface = session.open({ mode: 'screen', title: 'Antigravity · agy-tern', font: userPrefs.surfaceFont });
+    const initialNativeChat = (launch?.surfaceMode ?? userPrefs.surfaceMode) === 'native-chat';
+    surface = session.open(initialNativeChat
+      ? { mode: 'inline', role: 'omp.session', title: 'Antigravity · agy-tern', font: userPrefs.surfaceFont }
+      : { mode: 'screen', title: 'Antigravity · agy-tern', font: userPrefs.surfaceFont });
     antigravityLogoBlob = loadAntigravityLogoBlob();
     if (session.caps.features.includes('styles')) {
       surface.stylesheet('agy-composer', COMPOSER_LAYOUT_CSS);

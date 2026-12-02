@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { MotionPref } from './prefs';
+import type { MotionPref, SurfaceModePref } from './prefs';
 
 export const CLI_HELP = `agy-tern: native Tern frontend for the official Antigravity CLI
 
@@ -23,6 +23,8 @@ Usage: agy-tern [--cwd DIRECTORY] [--add-dir DIRECTORY]... [--agy EXECUTABLE]
   --append-system-prompt TEXT Append instructions via ACP session metadata when supported
   --max-fps N              Cap native streaming render rate (5-60, default 25)
   --motion MODE            Motion preference: auto, full, or reduced (alias: reduce)
+  --native-chat            Open in Tern inline native chat mode (Reader/Spine/Console, Fold Work)
+  --screen                 Open in full-screen surface mode (overrides saved native-chat pref)
   -c, --continue           Resume/load the most recent conversation in this workspace
   -r, --resume ID          Resume/load a specific conversation ID on startup (alias: --conversation)
   --conversation ID        Resume/load a specific conversation ID on startup
@@ -60,6 +62,7 @@ export interface ParsedCliArgs {
   appendSystemPrompt?: string;
   maxFps?: number;
   motion?: MotionPref;
+  surfaceMode?: SurfaceModePref;
   continueLast: boolean;
   conversationId?: string;
   initialPrompt?: string;
@@ -142,6 +145,8 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
       'append-system-prompt': { type: 'string' },
       'max-fps': { type: 'string' },
       motion: { type: 'string' },
+      'native-chat': { type: 'boolean' },
+      screen: { type: 'boolean' },
       continue: { type: 'boolean', short: 'c' },
       conversation: { type: 'string' },
       resume: { type: 'string', short: 'r' },
@@ -189,6 +194,9 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
   if (values.continue && conversationId) {
     throw new Error('Choose either --continue or --conversation/--resume, not both.');
   }
+  if (values['native-chat'] && values.screen) {
+    throw new Error('Choose either --native-chat or --screen, not both.');
+  }
   if (positionals.length > 1) {
     throw new Error(`Unexpected extra arguments: ${positionals.slice(1).join(' ')}`);
   }
@@ -225,6 +233,7 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
     ...(appendSystemPrompt !== undefined ? { appendSystemPrompt } : {}),
     ...(maxFps !== undefined ? { maxFps } : {}),
     ...(motion !== undefined ? { motion } : {}),
+    ...(values['native-chat'] ? { surfaceMode: 'native-chat' as const } : values.screen ? { surfaceMode: 'screen' as const } : {}),
     continueLast: !!values.continue,
     conversationId: conversationId?.trim(),
     initialPrompt: values['prompt-interactive'] ?? positionals[0],

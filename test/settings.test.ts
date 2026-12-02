@@ -96,6 +96,8 @@ describe('settings navigation and controls', () => {
     expect(patchForLocalPrefChange('showSessionTabs', { on: false })).toEqual({ showSessionTabs: false });
     expect(patchForLocalPrefChange('ctrlASelectsAll', { on: true })).toEqual({ ctrlASelectsAll: true });
     expect(patchForLocalPrefChange('surfaceFont', { value: 'mono' })).toEqual({ surfaceFont: 'mono' });
+    expect(patchForLocalPrefChange('surfaceMode', { value: 'native-chat' })).toEqual({ surfaceMode: 'native-chat' });
+    expect(patchForLocalPrefChange('followEditsInSplit', { on: true })).toEqual({ followEditsInSplit: true });
     expect(patchForPrefRowReset('diffMode')).toEqual({ diffMode: DEFAULT_PREFS.diffMode });
     expect(patchForPrefRowReset('clearRememberedModel')).toEqual({ lastModel: undefined, lastThinking: undefined });
   });

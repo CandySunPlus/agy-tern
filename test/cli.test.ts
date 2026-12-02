@@ -79,6 +79,9 @@ describe('CLI argument parser', () => {
     expect(() => parseCliArgs(['-r', '   '], root)).toThrow('must not be empty');
     expect(parseCliArgs(['-r', 'sess-123'], root)).toMatchObject({ conversationId: 'sess-123', continueLast: false });
     expect(parseCliArgs(['--resume', 'sess-456'], root)).toMatchObject({ conversationId: 'sess-456', continueLast: false });
+    expect(parseCliArgs(['--native-chat'], root)).toMatchObject({ surfaceMode: 'native-chat' });
+    expect(parseCliArgs(['--screen'], root)).toMatchObject({ surfaceMode: 'screen' });
+    expect(() => parseCliArgs(['--native-chat', '--screen'], root)).toThrow('either --native-chat or --screen');
     expect(() => parseCliArgs(['-i', 'one', 'two'], root)).toThrow('not both');
     expect(() => parseCliArgs(['one', 'two'], root)).toThrow('Unexpected extra arguments');
     expect(() => parseCliArgs(['--cwd', filePath], root)).toThrow('Not a workspace directory');
