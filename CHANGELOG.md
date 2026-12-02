@@ -2,6 +2,24 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [0.5.0] - 2026-12-02
+
+### Added
+- **Deep Tern `0.9.41` Native Integration**: Annotated transcript messages, notices, HUD rows, and composer controls with native Tern `chatPart` (`prompt`, `reply`, `notice`, `working`, `queue`) and `composerPart` (`composer`, `bar`, `foldUnfocused: false`) attributes, enriched `<tool>` nodes with native `command` (hover Copy-command button), `access` (`read`/`write`/`execute`), and `intent` metadata, enabled `lightDismiss` on read-only info overlays, and emitted Tern `OSC 7501` Program Status (`idle` / `working` / `blocked`) in [src/tern-window.ts](src/tern-window.ts) and [src/ui.tsx](src/ui.tsx) for live tab spinners, needs-attention inbox, and safe close confirmation.
+- **Optional Bundled Tern Bridge Plugin (`tern-plugin/agy-tern-bridge`)**: Shipped a clean, zero-patch Tern window plugin (`plugin.toml` + `window.luau`) supporting Wayland (`wl-paste`), X11 (`xclip`), and macOS (`osascript`) `Ctrl+V` image paste forwarding, `Ctrl+Home`/`Ctrl+End` scroll forwarding, and overlay-aware `agy-tern-bridge.ctrl-a` smart select-all. Integrated automatic plugin installation (`--no-tern-plugin` to opt out, `--configure-tern` for backed-up `settings.json` setup) in [scripts/install.sh](scripts/install.sh), `.github/workflows/release.yml`, and `agy-tern --doctor`.
+- **Official `agy 1.5.16`–`1.5.22` CLI Parity**:
+  - Added `-r` / `--resume <ID>` CLI flag aliases in [src/cli-args.ts](src/cli-args.ts).
+  - Auto-detected direct `agy usage` (`1.5.22+`) and `agy changelog` (`1.5.20+`) CLI subcommands in [src/reports.ts](src/reports.ts) with automatic fallback to `--print /<command>` for older CLI versions.
+  - Added `Storage` (disk usage via `agy conversations list`) and confirmed `Compact` (`agy conversations compact --dry-run` / `--yes`) actions in `/sessions` (plus `/conversations` alias) via [src/extensions.ts](src/extensions.ts), [src/panels.tsx](src/panels.tsx), and [src/ui.tsx](src/ui.tsx).
+  - Added explicit `--` separator handling in `parseMcpAddCommand` (`agy 1.5.18` syntax), friendly `-32002` desktop-session load explanations in [src/agent.ts](src/agent.ts), and dynamic `clientInfo.version` matching `package.json`.
+- **Keyboard Navigation & Local Preferences**:
+  - Added native `Ctrl+Home` / `Ctrl+End` conversation scroll, `Ctrl+Shift+Z` / `Alt+Up` jump to start of latest assistant reply, and double-`Esc` on an empty idle draft to open `/turns`.
+  - Added `/settings` toggles for **Show open session tab strip** (`showSessionTabs`), **Ctrl+A selects all draft text** (`ctrlASelectsAll`), and **Surface typography** (`surfaceFont`: `sans` | `mono`) in [src/prefs.ts](src/prefs.ts), [src/draft.ts](src/draft.ts), and [src/settings-nav.ts](src/settings-nav.ts).
+
+### Fixed
+- Eliminated duplicate command previews in expanded `Run command` tool headers ([src/transcript-view.tsx](src/transcript-view.tsx)) by hiding redundant header `target` while keeping the native `command` hover-copy prop.
+- Fixed folded `.sf-caption` composer bar overlap on blur, clipped long `<input>` textboxes in modal overlays, clipped multi-line option buttons in modal forms, and right-aligned user bubble footer spacing natively in `COMPOSER_LAYOUT_CSS` ([src/ui.tsx](src/ui.tsx)).
+
 ## [0.4.5] - 2026-11-26
 
 ### Improved

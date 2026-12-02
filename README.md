@@ -64,6 +64,7 @@ agy-tern
 - **Not authenticated**: Run `agy acp --login` in your shell or open `/account` inside `agy-tern`.
 - **macOS clipboard image paste**: Works out of the box via built-in `osascript` (or `pngpaste` if installed) for `Ctrl+V` / `Alt+V` / `/paste-image` (`pbcopy` handles text copy).
 - **Linux clipboard copy/paste**: `scripts/install.sh` automatically installs `wl-clipboard` (Wayland) or `xclip` (X11) via `dnf`, `apt-get`, `pacman`, `zypper`, `apk`, or `xbps-install` when missing (pass `--no-clipboard-deps` to skip). Use `Ctrl+V` or `Alt+V` (or `/paste-image`) for screenshots and copied image files; `Ctrl+Shift+V` performs terminal paste (image paths auto-attach).
+- **Optional Tern companion bridge plugin (`agy-tern-bridge`)**: When Tern is detected, `scripts/install.sh` installs `tern-plugin/agy-tern-bridge` into `~/.config/tern/plugins/agy-tern-bridge` (pass `--no-tern-plugin` to skip). It bridges Tern-intercepted shortcuts (`Ctrl+V` image paste on Wayland/X11/macOS, `Ctrl+Home`/`Ctrl+End` conversation scroll, and overlay-aware `Ctrl+A` via `agy-tern-bridge.ctrl-a`) without modifying Tern themes or patching JS bundles. Pass `--configure-tern` to also merge `agent_command: "agy-tern"` and `ctrl+a` into `~/.config/tern/settings.json` (creates `settings.json.bak`).
 
 </details>
 
@@ -119,7 +120,8 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 - **Centered Rounded Composer**: Type messages normally, press `/` for slash commands, press `@` to attach tracked, untracked, or `[gitignored]` files and `@dir/` folders, and click **Usage** or model/effort/mode buttons directly inside the composer bar.
 - **Clickable Tasks & Media**: Click any file-read task in the transcript to inspect the file in a centered modal; use inline pill actions (`Open file`, `Inspect`, `Inspect diff`, `Split`, `Copy`) on any tool step; paste screenshots with `Alt+V` or `/paste-image`.
 - **Interactive Follow-Up Questions**: ACP `elicitation/create` prompts and `ask_question` follow-ups open in a centered interactive modal supporting single-select, multi-select, text/number/boolean inputs, and URL prompts.
-- **Cross-Workspace Sessions & Chat Search (`/sessions`)**: Switch between **`This folder`**, **`All workspaces`** (sessions from any folder reported by `agy`, showing each session's origin workspace), and **`Local named`**. Search matches **titles, local labels, folder names, session IDs, and cached chat message content** (`Chat match`).
+- **Cross-Workspace Sessions, Storage & Chat Search (`/sessions`, `/conversations`)**: Switch between **`This folder`**, **`All workspaces`** (sessions from any folder reported by `agy`, showing each session's origin workspace), and **`Local named`**. Search matches **titles, local labels, folder names, session IDs, and cached chat message content** (`Chat match`), and inspect disk usage or compact idle conversations via official `agy conversations list|compact`.
+- **Deep Tern Integration**: Emits native Tern `chatPart`/`composerPart` semantic tags, `tool` metadata (`command` hover-copy, `access`, `intent`), `lightDismiss` on info modals, and `OSC 7501` Program Status (`idle` / `working` / `blocked`) so Tern tabs, needs-attention inbox, and close-confirmation guards reflect live agent state.
 - **Usage & Account Details (`/usage`, `/account`)**: View quota meters, reset countdowns, daily **Antigravity usage activity heatmap**, ACP context token metrics, and the **`Details`** tab (tier, auth boundary, sign-in method, active session runtime, model/thinking/mode, capabilities, and remaining context tokens).
 - **One-Time Safety Approvals**: Tool permission requests show diffs and commands inline. Use `Tab`, `Ctrl+Y` (allow once), and `Ctrl+N` (deny); `Enter` never approves a tool call.
 
@@ -139,7 +141,7 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 | `--max-fps <5-60>` | Cap streaming frame rate (default `25`; lower values like `15` save CPU/battery) |
 | `--motion <auto\|full\|reduced>` | Override animation preference (`reduced` limits cadence to <=12 FPS) |
 | `-c`, `--continue` | Resume the most recent ACP session in this workspace |
-| `--conversation <id>` | Load a specific saved ACP session ID |
+| `-r`, `--resume`, `--conversation <id>` | Load a specific saved ACP session ID |
 | `-i`, `--prompt-interactive`, `[PROMPT]` | Start interactively with an initial prompt |
 | `--agy <path>` | Override the `agy` executable path (absolute or `PATH`-resolved) |
 | `--doctor [--json]` | Verify `agy`, `tern`, clipboard tools, and launcher symlink |
@@ -153,10 +155,10 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 
 **Keyboard Controls**:
 - **Send / Queue / `@` Attachments**: `Enter` sends (or queues follow-up prompts while busy); `Shift+Enter` inserts a newline; in `@` autocomplete press `Tab` on a directory to drill into its contents (auto-quoting folders with spaces as `@"..."`), `Enter` to attach, and search case-insensitively by middle words, multi-word tokens, or fuzzy subsequences.
-- **Composer Editing**: `Ctrl+A` / `Ctrl+E` (line start/end), `Ctrl+Left`/`Right` or `Alt+B`/`F` (word jump), `Up`/`Down` (wrapped lines or prompt history `History i/N`), `Ctrl+W`/`U`/`K`, `Ctrl+Z` (undo).
-- **Quick Panels & Session Tabs**: `Ctrl+K` opens the command palette, `Ctrl+Tab` / `Alt+1..6` switch between open session tabs, and `/keys` shows the full shortcut reference.
-- **Modals & Turns**: `Esc` closes overlays without cancelling a running turn; during an active turn with no modal open, `Esc` cancels the turn. `Ctrl+Q` quits cleanly.
-- **Transcript & Inspector**: `PgUp` / `PgDn` or mouse wheel / scrollbar drag scroll history; inside `InspectOverlay`, use `Up`/`Down`/`PgUp`/`PgDn`/`Home`/`End` to scroll, `c` to copy, `l` to toggle diff layout, `a` to attach, `s` to open in Tern split, and `u`/`Backspace` to go up a directory.
+- **Composer Editing**: `Ctrl+A` / `Ctrl+E` (line start/end, or toggle `Ctrl+A` select-all in `/settings`; `Meta+A` always selects all), `Ctrl+Left`/`Right` or `Alt+B`/`F` (word jump), `Up`/`Down` (wrapped lines or prompt history `History i/N`), `Ctrl+W`/`U`/`K`, `Ctrl+Z` (undo).
+- **Quick Panels & Session Tabs**: `Ctrl+K` opens the command palette, `Ctrl+Tab` / `Alt+1..6` switch between open session tabs (tab strip toggleable in `/settings`), and `/keys` shows the full shortcut reference.
+- **Modals & Turns**: `Esc` closes overlays without cancelling a running turn; during an active turn with no modal open, `Esc` cancels the turn; pressing `Esc` twice on an empty idle draft opens `/turns`. `Ctrl+Q` quits cleanly.
+- **Transcript & Inspector**: `PgUp` / `PgDn`, `Ctrl+Home` / `Ctrl+End` (top/bottom), `Ctrl+Shift+Z` / `Alt+Up` (jump to start of latest reply), `Ctrl+Up`/`Ctrl+Down` (jump user turns), or mouse wheel / scrollbar drag scroll history; inside `InspectOverlay`, use `Up`/`Down`/`PgUp`/`PgDn`/`Home`/`End` to scroll, `c` to copy, `l` to toggle diff layout, `a` to attach, `s` to open in Tern split, and `u`/`Backspace` to go up a directory.
 
 **Slash Commands**:
 
