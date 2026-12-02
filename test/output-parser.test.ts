@@ -88,7 +88,7 @@ describe('output-parser', () => {
   });
 
   test('extracts localhost dev server URLs and blocks unsafe schemes', () => {
-    const output = '  ➜  Local:   \x1b[36mhttp://localhost:5173/dashboard\x1b[0m\n  API: http://127.0.0.1:8080/health.';
+    const output = '  ->  Local:   \x1b[36mhttp://localhost:5173/dashboard\x1b[0m\n  API: http://127.0.0.1:8080/health.';
     expect(extractLocalhostUrls(output)).toEqual([
       'http://localhost:5173/dashboard',
       'http://127.0.0.1:8080/health',

@@ -2,6 +2,27 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [1.0.0] - 2026-12-02
+
+### Added
+- **Smart Tool Output Rendering (`<stacktrace>`, `<json>`, `<ansi>`, `<web>`)**:
+  - Added [src/output-parser.ts](src/output-parser.ts) to parse JS/TS/Bun/Node, Python, Go, Rust, and Java/Kotlin stacktraces into Tern's native `<stacktrace>` element with local source excerpts, double-click frame opening in Tern splits, and a 1-click **Fix this error** prompt loader.
+  - Rendered structured JSON tool outputs using Tern's interactive foldable `<json open={1}>` tree, preserved colorized test/CLI outputs via native `<ansi preview={{ lines: 12 }} follow>` (instead of stripping ANSI), and detected local dev-server URLs (`localhost`, `127.0.0.1`, `[::1]`) for 1-click embedded `<web>` previews in the inspector ([src/tern-elements.ts](src/tern-elements.ts), [src/transcript-view.tsx](src/transcript-view.tsx), [src/panels.tsx](src/panels.tsx)).
+- **Interactive `<doc>` Markdown Review & Persistent Right-Side Sheet**:
+  - Added [src/doc-review.ts](src/doc-review.ts) and `/doc [path]` (plus **Review doc** actions on assistant replies and Markdown file previews) using Tern's native `<doc edit comment>` element with live `comment`, `uncomment`, `editing`, and `change` wire event tracking and 1-click **Send comments to Antigravity** prompt serialization.
+  - Added persistent right-side sheet docking (`panelLayout: 'modal' | 'sheet'` in [src/prefs.ts](src/prefs.ts) and `/settings`), plus a 1-click **Dock right** / **Center modal** toggle button on Inspect, Doc Review, Task Inspect, and Context overlays (`<overlay side="right" variant="inset" modal={false}>`).
+- **Parallel Git Worktree Sessions (`/worktree`) & Smooth Handoff**:
+  - Added [src/worktrees.ts](src/worktrees.ts) and `/worktree [new <branch>|remove <path>]` to list, create sibling git worktrees (`../<repo>-wt-<slug>`), remove linked worktrees (guarded against removing main or active checkouts), and launch isolated parallel `agy-tern` sessions in new Tern tabs or splits (`openAgyTernInTernPane` in [src/tern-window.ts](src/tern-window.ts)).
+  - Polished handoff/login transitions to call `surface.suspend()` + `surface.close({ keep: false })` cleanly and preserve `--native-chat` transcripts with `keep: true` on exit.
+- **Mission Control `agy-deck` Widget & OSC `9;4` Native Status**:
+  - Upgraded `tern-plugin/agy-tern-bridge` to `1.0.0` with a native `tern.chrome.widget("agy-deck")` status bar widget and hover card tracking every live `agy-tern` pane (`working`, `waiting_input`, `idle`) with 1-click **Focus** buttons, `tern.chrome.program_icon("agy-tern", "tern")`, and the **Jump to waiting agy-tern pane** (`focus-waiting`) command ([tern-plugin/agy-tern-bridge/window.luau](tern-plugin/agy-tern-bridge/window.luau)).
+  - Emitted OSC `9;4` progress states alongside OSC `7501` in [src/tern-window.ts](src/tern-window.ts) so Tern's native `cx.agents:list()` tracks working, waiting-for-approval, and idle `agy-tern` panes automatically.
+
+### Changed & Fixed
+- Modularized dock/approval/HUD/welcome/session-tab views out of [src/ui.tsx](src/ui.tsx) into [src/ui-dock.tsx](src/ui-dock.tsx) while preserving all wire node IDs.
+- Fixed subagent tool detection in [src/subagents.ts](src/subagents.ts) to also match underscore tool titles (`invoke_subagent`, `run_workflow`, `swarm`) when ACP omits a separate `name` field.
+- Added [test/e2e/cockpit.e2e.test.ts](test/e2e/cockpit.e2e.test.ts) covering atomic `SendEvent`, `<agent>`, `<stacktrace>`, `<json>`, `<web>`, `<doc>` margin comments, right-side sheet docking, and `--native-chat` inline mode.
+
 ## [0.6.0] - 2026-12-02
 
 ### Added
