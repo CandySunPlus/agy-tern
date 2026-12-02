@@ -2,7 +2,7 @@
 
 This document summarizes every user-facing capability shipped in `agy-tern` from its initial release through `v2.0.0`.
 
-For chronological release notes, see [CHANGELOG.md](CHANGELOG.md). For installation and quickstart instructions, see [README.md](README.md).
+For chronological release notes, see [CHANGELOG.md](CHANGELOG.md). For highlights of the `v0.5.0` to `v2.0.0` upgrade wave, see [WHATS_NEW.md](WHATS_NEW.md). For installation and quickstart instructions, see [README.md](README.md).
 
 ---
 

@@ -116,7 +116,7 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 
 ### Core Workflows
 
-> Looking for the complete catalog of every capability from `v0.1.0` through `v2.0.0`? Read [FEATURES.md](FEATURES.md).
+> Looking for the complete catalog of every capability from `v0.1.0` through `v2.0.0`? Read [FEATURES.md](FEATURES.md), or see the `v0.5.0` to `v2.0.0` release highlights in [WHATS_NEW.md](WHATS_NEW.md).
 
 - **Startup & Turn Visibility**: Multi-stage connection progress (`Starting agy process (1/4)` through `Ready`), live `starburst` task indicator with elapsed time, and scrollable transcript with persistent draggable scrollbar.
 - **Centered Rounded Composer**: Type messages normally, press `/` for slash commands, press `@` to attach tracked, untracked, or `[gitignored]` files and `@dir/` folders, and click **Usage** or model/effort/mode buttons directly inside the composer bar.
