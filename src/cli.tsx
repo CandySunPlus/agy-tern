@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
-import { existsSync, lstatSync, readlinkSync } from 'node:fs';
-import { dirname, isAbsolute, resolve } from 'node:path';
+import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { buildFallbackAgyArgs, CLI_HELP, parseCliArgs } from './cli-args';
 import type { ChatLaunchState } from './ui';
@@ -98,6 +99,36 @@ function inspectEntrypointLink(): { path: string; target?: string; valid: boolea
   }
 }
 
+function inspectTernIntegration(): {
+  configDir: string;
+  bridgePluginInstalled: boolean;
+  bridgePluginPath: string;
+  agentCommand?: string;
+} {
+  const xdgConfig = process.env.XDG_CONFIG_HOME;
+  const configDir = join(xdgConfig && isAbsolute(xdgConfig) ? xdgConfig : join(homedir(), '.config'), 'tern');
+  const bridgePluginPath = join(configDir, 'plugins', 'agy-tern-bridge', 'plugin.toml');
+  const bridgePluginInstalled = existsSync(bridgePluginPath);
+  let agentCommand: string | undefined;
+  try {
+    const settingsPath = join(configDir, 'settings.json');
+    if (existsSync(settingsPath)) {
+      const parsed = JSON.parse(readFileSync(settingsPath, 'utf8')) as Record<string, unknown>;
+      if (typeof parsed.agent_command === 'string' && parsed.agent_command.trim()) {
+        agentCommand = parsed.agent_command.trim();
+      }
+    }
+  } catch {
+    // Ignore malformed Tern settings safely.
+  }
+  return {
+    configDir,
+    bridgePluginInstalled,
+    bridgePluginPath,
+    ...(agentCommand ? { agentCommand } : {}),
+  };
+}
+
 async function main(): Promise<void> {
   const parsed = parseCliArgs(process.argv.slice(2));
   if (parsed.help) {
@@ -133,6 +164,7 @@ async function main(): Promise<void> {
     const clipboard = detectClipboardCommand();
     const clipboardPaste = detectClipboardPasteCommand();
     const symlink = inspectEntrypointLink();
+    const ternIntegration = inspectTernIntegration();
     const report = {
       bun: Bun.version,
       agy: executable,
@@ -140,6 +172,8 @@ async function main(): Promise<void> {
       acpOptions: ['--stdio', '--sandbox'],
       tern: ternPath ?? null,
       ...(ternVersion ? { ternVersion } : {}),
+      ternBridgePlugin: ternIntegration.bridgePluginInstalled ? ternIntegration.bridgePluginPath : null,
+      ...(ternIntegration.agentCommand ? { ternAgentCommand: ternIntegration.agentCommand } : {}),
       clipboard: clipboard ?? null,
       clipboardPaste: clipboardPaste ?? null,
       ...(symlink ? { launcherSymlink: symlink } : {}),
@@ -155,6 +189,8 @@ async function main(): Promise<void> {
       `agy: ${report.agy}${agyVersion ? ` (${agyVersion})` : ''}`,
       'ACP: stdio and sandbox options available',
       `Tern: ${ternPath ? `${ternPath}${ternVersion ? ` (${ternVersion})` : ''}` : 'not on PATH (official agy fallback available)'}`,
+      `Tern bridge plugin: ${ternIntegration.bridgePluginInstalled ? `installed (${ternIntegration.bridgePluginPath})` : 'not installed (optional; install via ./scripts/install.sh)'}`,
+      ...(ternIntegration.agentCommand ? [`Tern agent_command: ${ternIntegration.agentCommand}`] : []),
       `Clipboard copy: ${clipboard ?? 'not found (install wl-copy, xclip, or xsel)'}`,
       `Clipboard image paste: ${clipboardPaste ?? (process.platform === 'darwin' ? 'not found (install pngpaste or ensure osascript is available)' : process.env.WAYLAND_DISPLAY ? 'not found (install wl-clipboard: sudo dnf install wl-clipboard / sudo apt install wl-clipboard)' : 'not found (install xclip: sudo dnf install xclip / sudo apt install xclip)')}`,
       ...(symlink ? [`Launcher: ${symlink.path} -> ${symlink.target} (${symlink.valid ? 'ok' : 'broken'})`] : []),

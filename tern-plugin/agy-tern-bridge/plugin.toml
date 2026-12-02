@@ -1,0 +1,6 @@
+schema = 1
+id = "agy-tern-bridge"
+name = "agy-tern Bridge"
+version = "0.5.0"
+description = "Optional Tern companion bridge for agy-tern: clipboard image paste, Ctrl+Home/End scroll, and overlay-aware Ctrl+A"
+window = "window.luau"

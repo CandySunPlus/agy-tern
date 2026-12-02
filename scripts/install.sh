@@ -4,12 +4,16 @@ set -euo pipefail
 REPO="${AGY_TERN_REPO:-oktavsm/agy-tern}"
 BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/agy-tern"
+TERN_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tern"
+TERN_PLUGIN_DIR="$TERN_CONFIG_DIR/plugins/agy-tern-bridge"
 TARGET_LINK="$BIN_DIR/agy-tern"
 
 FORCE=0
 UNINSTALL=0
 SKIP_DOCTOR=0
 SKIP_CLIPBOARD_DEPS="${AGY_TERN_SKIP_CLIPBOARD_DEPS:-0}"
+SKIP_TERN_PLUGIN="${AGY_TERN_SKIP_TERN_PLUGIN:-0}"
+CONFIGURE_TERN=0
 TAG_OVERRIDE=""
 
 while [[ $# -gt 0 ]]; do
@@ -18,8 +22,10 @@ while [[ $# -gt 0 ]]; do
     --uninstall) UNINSTALL=1; shift ;;
     --no-doctor) SKIP_DOCTOR=1; shift ;;
     --no-clipboard-deps) SKIP_CLIPBOARD_DEPS=1; shift ;;
+    --no-tern-plugin) SKIP_TERN_PLUGIN=1; shift ;;
+    --configure-tern) CONFIGURE_TERN=1; shift ;;
     --version)
-      [[ $# -ge 2 ]] || { printf 'Error: --version requires a tag (e.g. v0.2.0)\n' >&2; exit 1; }
+      [[ $# -ge 2 ]] || { printf 'Error: --version requires a tag (e.g. v0.5.0)\n' >&2; exit 1; }
       TAG_OVERRIDE="$2"
       shift 2
       ;;
@@ -32,20 +38,23 @@ while [[ $# -gt 0 ]]; do
       cat <<EOF
 Usage:
   curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash
-  ./scripts/install.sh [--force] [--uninstall] [--version TAG] [--no-doctor] [--no-clipboard-deps]
+  ./scripts/install.sh [--force] [--uninstall] [--version TAG] [--no-doctor] [--no-clipboard-deps] [--no-tern-plugin] [--configure-tern]
 
 Installs agy-tern into ~/.local/bin/agy-tern:
   - When run remotely (via curl), downloads the latest verified release archive from GitHub Releases into ~/.local/share/agy-tern/current (no git clone required).
   - When run inside a local git clone, installs dependencies and builds dist/cli.js from source.
   - On Linux, automatically ensures wl-clipboard (Wayland) or xclip (X11) is available for clipboard image paste unless --no-clipboard-deps is passed.
+  - When Tern is detected, installs the optional agy-tern-bridge plugin into ~/.config/tern/plugins/agy-tern-bridge unless --no-tern-plugin is passed.
 
 Options:
-  --version TAG        Install a specific release tag from GitHub Releases (e.g. v0.3.6)
+  --version TAG        Install a specific release tag from GitHub Releases (e.g. v0.5.0)
   --repo REPO          Override GitHub repository (default: oktavsm/agy-tern)
   --force              Replace an existing non-symlink file at ~/.local/bin/agy-tern
-  --uninstall          Remove the ~/.local/bin/agy-tern symlink and standalone data directory
+  --uninstall          Remove the ~/.local/bin/agy-tern symlink, standalone data directory, and Tern bridge plugin
   --no-doctor          Skip running \`agy-tern --doctor\` after installation
   --no-clipboard-deps  Skip installing wl-clipboard / xclip on Linux
+  --no-tern-plugin     Skip installing the optional Tern bridge plugin
+  --configure-tern     Safely merge agent_command ("agy-tern") into ~/.config/tern/settings.json (creates settings.json.bak)
   -h, --help           Show this help message
 EOF
       exit 0
@@ -70,6 +79,10 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
   if [[ -d "$DATA_DIR" ]]; then
     rm -rf "$DATA_DIR"
     printf 'Removed release directory: %s\n' "$DATA_DIR"
+  fi
+  if [[ -d "$TERN_PLUGIN_DIR" ]]; then
+    rm -rf "$TERN_PLUGIN_DIR"
+    printf 'Removed Tern bridge plugin: %s\n' "$TERN_PLUGIN_DIR"
   fi
   exit 0
 fi
@@ -236,6 +249,52 @@ if [[ -z "$TAG_OVERRIDE" && -n "$SRC_PATH" && -e "$SRC_PATH" ]]; then
   fi
 fi
 
+install_tern_bridge_plugin() {
+  local source_root="$1"
+  local plugin_src="$source_root/tern-plugin/agy-tern-bridge"
+  if [[ "$SKIP_TERN_PLUGIN" == "1" ]]; then
+    return 0
+  fi
+  if [[ ! -f "$plugin_src/plugin.toml" || ! -f "$plugin_src/window.luau" ]]; then
+    return 0
+  fi
+  if [[ ! -d "$TERN_CONFIG_DIR" ]] && ! command -v tern >/dev/null 2>&1; then
+    return 0
+  fi
+  mkdir -p "$TERN_PLUGIN_DIR"
+  cp "$plugin_src/plugin.toml" "$TERN_PLUGIN_DIR/plugin.toml"
+  cp "$plugin_src/window.luau" "$TERN_PLUGIN_DIR/window.luau"
+  printf 'Installed Tern bridge plugin to %s\n' "$TERN_PLUGIN_DIR"
+}
+
+configure_tern_settings() {
+  if [[ "$CONFIGURE_TERN" -ne 1 ]]; then
+    return 0
+  fi
+  mkdir -p "$TERN_CONFIG_DIR"
+  local settings_file="$TERN_CONFIG_DIR/settings.json"
+  if [[ -f "$settings_file" ]]; then
+    cp "$settings_file" "${settings_file}.bak"
+    printf 'Backed up Tern settings to %s.bak\n' "$settings_file"
+  fi
+  bun -e '
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const path = process.argv[1];
+let data = {};
+if (existsSync(path)) {
+  const raw = readFileSync(path, "utf8").trim();
+  if (raw) data = JSON.parse(raw);
+}
+if (!data.agent_command) data.agent_command = "agy-tern";
+if (!data.keybinds || typeof data.keybinds !== "object") data.keybinds = {};
+if (!Object.prototype.hasOwnProperty.call(data.keybinds, "ctrl+a")) {
+  data.keybinds["ctrl+a"] = "agy-tern-bridge.ctrl-a";
+}
+writeFileSync(path, JSON.stringify(data, null, 2) + "\n", "utf8");
+' "$settings_file"
+  printf 'Updated Tern settings at %s (run Reload settings or restart Tern to apply)\n' "$settings_file"
+}
+
 if [[ -n "$LOCAL_ROOT" ]]; then
   printf 'Installing agy-tern from local checkout (%s)...\n' "$LOCAL_ROOT"
   printf 'Installing dependencies with Bun...\n'
@@ -243,6 +302,7 @@ if [[ -n "$LOCAL_ROOT" ]]; then
   printf 'Building agy-tern bundle...\n'
   (cd "$LOCAL_ROOT" && bun run build)
   link_launcher "$LOCAL_ROOT/dist/cli.js"
+  INSTALL_SOURCE_ROOT="$LOCAL_ROOT"
 else
   for tool in curl tar; do
     if ! command -v "$tool" >/dev/null 2>&1; then
@@ -312,10 +372,13 @@ else
   rm -rf "$BACKUP_DIR"
 
   link_launcher "$CURRENT_DIR/dist/cli.js"
+  INSTALL_SOURCE_ROOT="$CURRENT_DIR"
   printf 'Installed agy-tern %s to %s\n' "$TAG" "$CURRENT_DIR"
 fi
 
 ensure_linux_clipboard_deps
+install_tern_bridge_plugin "$INSTALL_SOURCE_ROOT"
+configure_tern_settings
 
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
