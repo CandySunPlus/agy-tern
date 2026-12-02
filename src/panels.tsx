@@ -18,7 +18,8 @@ import { buildSessionResumeCommand, buildTurnOutline, filterTurnOutline } from '
 import { formatAccountSnapshot } from './ui-session-helpers';
 import type { WorkspaceProfile } from './workspace-profiles';
 import { isAllowedWebPreviewUrl } from './output-parser';
-import { TernWeb } from './tern-elements';
+import { isMarkdownFilePath, type DocReviewState } from './doc-review';
+import { TernDoc, TernWeb } from './tern-elements';
 import {
   DEFAULT_MODEL_ID,
   DEFAULT_PREFS,
@@ -118,6 +119,7 @@ export type Panel =
   | { kind: 'profile' }
   | { kind: 'confirm'; title: string; detail: string; actionLabel: string; returnTo?: Panel; onConfirm(): void }
   | { kind: 'inspect'; title: string; subtitle?: string; item: InspectTarget }
+  | { kind: 'doc-review' }
   | { kind: 'keys' }
   | { kind: 'followup'; source: 'elicitation' | 'prompt'; title: string; message: string; urlMode?: { elicitationId: string; url: string } };
 
@@ -282,6 +284,10 @@ export interface PanelRenderContext {
   onStartRemoteControl?(): void;
   onStopRemoteControl?(): void;
   onOpenExternalUrl?(url: string): void;
+  docReview?: DocReviewState;
+  onOpenDocReview?(title: string, text: string, sourcePath?: string): void;
+  onApplyDocEvent?(raw: Readonly<Record<string, unknown>>): void;
+  onSendDocReview?(mode: 'send' | 'draft'): void;
 }
 
 function renderPrefsPanel(ctx: PanelRenderContext): JSX.Element {
@@ -1006,6 +1012,30 @@ function renderQueuePicker(ctx: PanelRenderContext): JSX.Element {
   </picker>;
 }
 
+function dockOverlayProps(
+  ctx: PanelRenderContext,
+  modalSize: 'sm' | 'md' | 'lg' | 'full' | number,
+): {
+  anchor?: 'center';
+  side?: 'right';
+  variant?: 'inset';
+  modal: boolean;
+  size: 'sm' | 'md' | 'lg' | 'full' | number;
+} {
+  if (ctx.userPrefs.panelLayout === 'sheet') {
+    return { side: 'right', variant: 'inset', modal: false, size: 0.46 };
+  }
+  return { anchor: 'center', modal: true, size: modalSize };
+}
+
+function renderDockToggleButton(ctx: PanelRenderContext): JSX.Element {
+  const isSheet = ctx.userPrefs.panelLayout === 'sheet';
+  return <button size="sm" variant="quiet" icon="split"
+    onClick={() => ctx.onUpdatePrefs({ panelLayout: isSheet ? 'modal' : 'sheet' })}>
+    {isSheet ? 'Center modal' : 'Dock right'}
+  </button>;
+}
+
 function renderInspectOverlay(ctx: PanelRenderContext, p: Extract<Panel, { kind: 'inspect' }>): JSX.Element {
   const item = p.item;
   const isMedia = item.type === 'image-path' || item.type === 'image-blob';
@@ -1028,12 +1058,16 @@ function renderInspectOverlay(ctx: PanelRenderContext, p: Extract<Panel, { kind:
       ? '.'
       : undefined;
   const canEmbedWeb = isWeb && isAllowedWebPreviewUrl(item.url) && (!ctx.supportedKinds || ctx.supportedKinds.size === 0 || ctx.supportedKinds.has('web'));
+  const canReviewDoc = item.type === 'file' && isMarkdownFilePath(item.path) && !!ctx.onOpenDocReview;
 
-  return <overlay key="panel" anchor="center" modal size={overlaySize}
+  return <overlay key="panel" {...dockOverlayProps(ctx, overlaySize)}
     head={p.title}
     icon={isMedia ? 'file-image' : isDir ? 'folder' : isWeb ? 'link' : item.type === 'diff' ? 'diff' : 'file'}
     meta={p.subtitle}
-    end={<button keys={['esc']} variant="quiet" onClick={ctx.onClosePanel}>Close</button>}
+    end={<row gap="xs">
+      {renderDockToggleButton(ctx)}
+      <button keys={['esc']} variant="quiet" onClick={ctx.onClosePanel}>Close</button>
+    </row>}
     foot={<row gap="xs" justify="between" align="center" wrap>
       <text><span s="muted">{item.type === 'file' && item.truncated ? 'Preview truncated at 64 KB · '
         : isDir && item.preview.truncated ? `Showing ${item.preview.entries.length} of ${item.preview.totalCount} entries · `
@@ -1041,6 +1075,7 @@ function renderInspectOverlay(ctx: PanelRenderContext, p: Extract<Panel, { kind:
         : ''}Up/Down/PgUp/PgDn scroll · c copy · s split · a attach · Esc close</span></text>
       <row gap="xs">
         {parentInspectDir && <button size="sm" icon="back" onClick={() => ctx.onInspectDirPath(parentInspectDir)}>Up</button>}
+        {canReviewDoc && <button size="sm" icon="file" onClick={() => ctx.onOpenDocReview?.(p.title, item.content, item.path)}>Review doc</button>}
         {isWeb && ctx.onOpenExternalUrl && <button size="sm" icon="link" onClick={() => ctx.onOpenExternalUrl?.(item.url)}>Open in browser</button>}
         {item.type === 'diff' && <button size="sm" onClick={() => {
           const next: DiffMode = ctx.userPrefs.diffMode === 'auto' ? 'unified' : ctx.userPrefs.diffMode === 'unified' ? 'split' : 'auto';
@@ -1680,14 +1715,17 @@ function renderTaskInspectOverlay(
       ? `PID: ${liveProc.pid}\nPPID: ${liveProc.ppid}\nState: ${liveProc.stat}\nElapsed: ${liveProc.elapsed}\nKind: ${isMcp ? 'MCP stdio helper daemon' : 'Session subprocess'}\nCommand:\n${liveProc.commandLine}`
       : 'This task or process is no longer active.';
 
-  return <overlay key="panel" head={title} modal size={ctx.rLayout.inspectSize}
+  return <overlay key="panel" head={title} {...dockOverlayProps(ctx, ctx.rLayout.inspectSize)}
     icon="timer"
     meta={liveProc
       ? `${isMcp ? 'MCP' : 'LIVE'} PID ${liveProc.pid} · ${liveProc.elapsed}`
       : stepRunning
         ? 'Running · Live output'
         : step?.call.status ?? 'Finished'}
-    end={<button keys={['esc']} variant="quiet" onClick={() => ctx.onOpenPanel({ kind: 'tasks' })}>Back</button>}
+    end={<row gap="xs">
+      {renderDockToggleButton(ctx)}
+      <button keys={['esc']} variant="quiet" onClick={() => ctx.onOpenPanel({ kind: 'tasks' })}>Back</button>
+    </row>}
     foot={<row gap="xs" justify="between" align="center" wrap>
       <text><span s="muted">Up/Down/PgUp/PgDn scroll · c copy · k kill process · Esc back to /tasks</span></text>
       <row gap="xs">
@@ -2183,9 +2221,12 @@ function renderContextOverlay(ctx: PanelRenderContext): JSX.Element {
   const attached = ctx.attachedCounts ?? { files: 0, dirs: 0, images: 0 };
   const remaining = usage && usage.size > 0 ? Math.max(0, usage.size - usage.used) : undefined;
 
-  return <overlay key="panel" head="Context window & session breakdown" icon="context" modal size={ctx.rLayout.panelSize}
+  return <overlay key="panel" head="Context window & session breakdown" icon="context" {...dockOverlayProps(ctx, ctx.rLayout.panelSize)}
     meta={contextUsage ? contextUsage.summary : 'Waiting for first ACP usage update'}
-    end={<button keys={['esc']} variant="quiet" onClick={ctx.onClosePanel}>Close</button>}
+    end={<row gap="xs">
+      {renderDockToggleButton(ctx)}
+      <button keys={['esc']} variant="quiet" onClick={ctx.onClosePanel}>Close</button>
+    </row>}
     foot={<row gap="xs" justify="between" align="center" wrap>
       <text><span s="muted">Set AGY_CLI_AUTO_COMPACT_OVERRIDE (e.g. 800K, 0.5M, 80%) before launch to adjust auto-compaction</span></text>
       <row gap="xs">
@@ -2333,10 +2374,70 @@ function renderProfileOverlay(ctx: PanelRenderContext): JSX.Element {
   </overlay>;
 }
 
+function renderDocReviewOverlay(ctx: PanelRenderContext): JSX.Element {
+  const doc = ctx.docReview;
+  if (!doc) {
+    return <overlay key="panel" head="Document review" {...dockOverlayProps(ctx, ctx.rLayout.inspectSize)}
+      icon="file"
+      end={<button keys={['esc']} variant="quiet" onClick={ctx.onClosePanel}>Close</button>}>
+      <text><span s="muted">No document loaded for review.</span></text>
+    </overlay>;
+  }
+  const canUseNativeDoc = !ctx.supportedKinds || ctx.supportedKinds.size === 0 || ctx.supportedKinds.has('doc');
+  const edited = doc.text !== doc.originalText;
+  const commentCount = doc.comments.length;
+  const metaParts = [
+    ...(doc.sourcePath ? [doc.sourcePath] : []),
+    ...(commentCount ? [`${commentCount} comment${commentCount === 1 ? '' : 's'}`] : ['Select text to add margin comments']),
+    ...(edited ? ['Edited'] : []),
+  ];
+  const hasFeedback = commentCount > 0 || edited;
+
+  return <overlay key="panel" head={doc.title} {...dockOverlayProps(ctx, ctx.rLayout.inspectSize)}
+    icon="file"
+    meta={metaParts.join(' · ')}
+    end={<row gap="xs">
+      {renderDockToggleButton(ctx)}
+      <button keys={['esc']} variant="quiet" onClick={ctx.onClosePanel}>Close</button>
+    </row>}
+    foot={<row gap="xs" justify="between" align="center" wrap>
+      <text><span s="muted">
+        {canUseNativeDoc
+          ? 'Select prose to add margin comments, or toggle edit mode inside the document · Esc closes'
+          : 'This Tern version does not advertise native doc editing; viewing read-only Markdown'}
+      </span></text>
+      <row gap="xs">
+        <button size="sm" variant="quiet" icon="copy" onClick={() => ctx.onCopy(doc.text)}>Copy Markdown</button>
+        {ctx.onSendDocReview && <button size="sm" variant="default"
+          onClick={() => ctx.onSendDocReview?.('draft')}>
+          Load into draft
+        </button>}
+        {ctx.onSendDocReview && <button size="sm" variant="primary"
+          disabled={(!hasFeedback || ctx.busy || !ctx.agent || ctx.disconnected) && (ctx.busy ? 'Wait for active turn' : !hasFeedback ? 'Add a comment or edit first' : 'Connect to Antigravity first')}
+          onClick={() => ctx.onSendDocReview?.('send')}>
+          {commentCount ? `Send ${commentCount} comment${commentCount === 1 ? '' : 's'} to Antigravity` : 'Send revisions'}
+        </button>}
+      </row>
+    </row>}>
+    <scroll key="doc-scroll" bar="always" max={{ h: ctx.rLayout.inspectBodyMaxH }}>
+      {canUseNativeDoc
+        ? <TernDoc key="doc-view"
+          text={doc.text}
+          edit
+          comment
+          comments={doc.comments}
+          label={doc.title}
+          onChange={event => ctx.onApplyDocEvent?.(event.raw)} />
+        : <md>{doc.text}</md>}
+    </scroll>
+  </overlay>;
+}
+
 /** Render the active modal picker, prefs window, report overlay, or inspector dialog. */
 export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
   const currentPanel = ctx.panel;
   if (currentPanel.kind === 'settings') return renderPrefsPanel(ctx);
+  if (currentPanel.kind === 'doc-review') return renderDocReviewOverlay(ctx);
   if (currentPanel.kind === 'followup') return renderFollowUpOverlay(ctx, currentPanel);
   if (currentPanel.kind === 'keys') return renderKeysOverlay(ctx);
   if (currentPanel.kind === 'commits') return renderCommitsOverlay(ctx);

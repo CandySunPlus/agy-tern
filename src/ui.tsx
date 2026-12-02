@@ -58,6 +58,12 @@ import {
 } from './history';
 import { SessionNames } from './session-names';
 import { PromptTemplatesStore, type PromptTemplate } from './templates';
+import {
+  applyDocWireEvent,
+  buildDocReviewPrompt,
+  createDocReviewState,
+  type DocReviewState,
+} from './doc-review';
 import { emitProgramStatus, openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention, startAgyMicServe, type ManagedMicServe, type ProgramStatusState } from './tern-window';
 import {
   DEFAULT_MODEL_ID,
@@ -341,6 +347,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   let quitting = false;
   let metadata: AgentMetadata = { configOptions: [], availableCommands: [] };
   let panel: Panel | undefined;
+  let docReview: DocReviewState | undefined;
   let panelDraft: Draft = { text: '', cursor: 0 };
   let panelSelection = 0;
   let commandSelection = 0;
@@ -1142,6 +1149,34 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     if (panel && panel.kind !== 'inspect') inspectReturnPanel = panel;
     else if (!panel) inspectReturnPanel = undefined;
     openPanel({ kind: 'inspect', title, subtitle, item });
+  }
+
+  function openDocReview(title: string, text: string, sourcePath?: string): void {
+    if (permissions.length || quitting) return;
+    docReview = createDocReviewState(title, text, sourcePath);
+    openPanel({ kind: 'doc-review' });
+  }
+
+  function applyDocEvent(raw: Readonly<Record<string, unknown>>): void {
+    if (!docReview) return;
+    const updated = applyDocWireEvent(docReview, raw);
+    if (!updated || updated === docReview) return;
+    docReview = updated;
+    render();
+  }
+
+  function sendDocReview(mode: 'send' | 'draft'): void {
+    if (!docReview) return;
+    const prompt = buildDocReviewPrompt(docReview);
+    closePanel();
+    if (mode === 'send' && !busy && agent && !disconnected) {
+      submitPrompt(prompt);
+    } else {
+      stateManager.getActive().draft = { text: prompt, cursor: prompt.length };
+      render();
+      surface?.focus(DOCK_DRAFT_ID);
+      showToast('Review feedback loaded into composer');
+    }
   }
 
   function openInspectFile(rawPath: string, line?: number): void {
@@ -2520,6 +2555,27 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           openPanel({ kind: 'profile' });
           return;
         }
+        case 'doc': {
+          const targetPath = args.trim();
+          if (targetPath) {
+            const abs = resolve(options.cwd, targetPath);
+            void readWorkspaceTextPreview(options.cwd, abs).then(pv => {
+              if (!quitting) openDocReview(basename(pv.path), pv.text, pv.path);
+            }).catch(err => {
+              if (!quitting) showToast('Cannot open doc', err instanceof Error ? err.message : targetPath);
+            });
+            return;
+          }
+          const latestAgent = [...stateManager.getConversation().entries]
+            .reverse()
+            .find((e): e is Extract<TranscriptEntry, { type: 'message' }> => e.type === 'message' && e.role === 'agent' && !!e.text.trim());
+          if (!latestAgent) {
+            showToast('No assistant reply yet', 'Usage: /doc <path.md> or wait for a response');
+            return;
+          }
+          openDocReview('Latest Antigravity response', latestAgent.text);
+          return;
+        }
         case 'mic': {
           closePanel();
           toggleMicServe(args);
@@ -2967,7 +3023,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
 
   function panelChoices(): Choice[] {
     if (!panel || panel.kind === 'report' || panel.kind === 'changes' || panel.kind === 'find' || panel.kind === 'inspect' ||
-      panel.kind === 'commands' || panel.kind === 'mcp' || panel.kind === 'plugins' || panel.kind === 'agents' ||
+      panel.kind === 'doc-review' || panel.kind === 'commands' || panel.kind === 'mcp' || panel.kind === 'plugins' || panel.kind === 'agents' ||
       panel.kind === 'templates' || panel.kind === 'sessions' || panel.kind === 'settings') return [];
     let choices: Choice[];
     if (panel.kind === 'account' || panel.kind === 'account-switch') {
@@ -3420,6 +3476,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       onStartRemoteControl: () => runRemoteControlToggle('start'),
       onStopRemoteControl: () => runRemoteControlToggle('stop'),
       onOpenExternalUrl: openUrlExternally,
+      docReview,
+      onOpenDocReview: openDocReview,
+      onApplyDocEvent: applyDocEvent,
+      onSendDocReview: sendDocReview,
     });
   }
 
@@ -3635,6 +3695,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       onReloadSession: reloadMcpSession,
       onHandoffOfficialAgy: handoffToOfficialAgy,
       onOpenExternalUrl: openUrlExternally,
+      onOpenDocReview: openDocReview,
     };
 
     const allEntries = conv.entries;
@@ -4598,6 +4659,12 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         if (input.event.ev === 'error') {
           stateManager.getConversation().notice(`Tern: ${input.event.msg}`, true);
           render();
+        } else if (input.event.ev === 'unknown' && panel?.kind === 'doc-review' && docReview) {
+          const raw = input.event.raw;
+          const evName = raw['ev'];
+          if (evName === 'comment' || evName === 'uncomment' || evName === 'editing' || evName === 'change') {
+            applyDocEvent(raw);
+          }
         } else {
           renderController.handleSessionEvent(input.event, render, process.stdout.rows || undefined);
           if (input.event.ev === 'motion') syncMotionStylesheet();

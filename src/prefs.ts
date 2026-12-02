@@ -11,6 +11,7 @@ export type TranscriptDensity = 'comfortable' | 'compact';
 export type MotionPref = 'auto' | 'full' | 'reduced';
 export type SurfaceFontPref = 'sans' | 'mono';
 export type SurfaceModePref = 'screen' | 'native-chat';
+export type PanelLayoutPref = 'modal' | 'sheet';
 
 export const DEFAULT_MODEL_ID = 'gemini-4-hydrogen';
 export const DEFAULT_THINKING_ID = 'high';
@@ -24,6 +25,7 @@ export interface UserPrefs {
   ctrlASelectsAll: boolean;
   surfaceFont: SurfaceFontPref;
   surfaceMode: SurfaceModePref;
+  panelLayout: PanelLayoutPref;
   followEditsInSplit: boolean;
   composerLines: ComposerLines;
   transcriptDensity: TranscriptDensity;
@@ -46,6 +48,7 @@ export const DEFAULT_PREFS: Readonly<UserPrefs> = Object.freeze({
   ctrlASelectsAll: false,
   surfaceFont: 'sans',
   surfaceMode: 'screen',
+  panelLayout: 'modal',
   followEditsInSplit: false,
   composerLines: 6,
   transcriptDensity: 'comfortable',
@@ -72,6 +75,7 @@ export function normalizePrefs(raw: unknown): UserPrefs {
   const ctrlASelectsAll = typeof raw.ctrlASelectsAll === 'boolean' ? raw.ctrlASelectsAll : DEFAULT_PREFS.ctrlASelectsAll;
   const surfaceFont: SurfaceFontPref = raw.surfaceFont === 'mono' ? 'mono' : 'sans';
   const surfaceMode: SurfaceModePref = raw.surfaceMode === 'native-chat' ? 'native-chat' : 'screen';
+  const panelLayout: PanelLayoutPref = raw.panelLayout === 'sheet' ? 'sheet' : 'modal';
   const followEditsInSplit = typeof raw.followEditsInSplit === 'boolean' ? raw.followEditsInSplit : DEFAULT_PREFS.followEditsInSplit;
   const composerLines: ComposerLines = raw.composerLines === 4 || raw.composerLines === 10 ? raw.composerLines : 6;
   const transcriptDensity: TranscriptDensity = raw.transcriptDensity === 'compact' ? 'compact' : 'comfortable';
@@ -98,6 +102,7 @@ export function normalizePrefs(raw: unknown): UserPrefs {
     ctrlASelectsAll,
     surfaceFont,
     surfaceMode,
+    panelLayout,
     followEditsInSplit,
     composerLines,
     transcriptDensity,

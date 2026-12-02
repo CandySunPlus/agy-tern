@@ -15,6 +15,7 @@ export interface TernDocProps {
   readonly comments?: readonly DocCommentWire[];
   readonly jump?: { readonly heading: number; readonly n: number };
   readonly label?: string;
+  readonly onChange?: (event: { readonly raw: Readonly<Record<string, unknown>> }) => void;
 }
 
 export interface TernWebProps {

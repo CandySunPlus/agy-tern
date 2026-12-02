@@ -10,6 +10,7 @@ import {
   type ComposerLines,
   type DiffMode,
   type MotionPref,
+  type PanelLayoutPref,
   type SurfaceFontPref,
   type SurfaceModePref,
   type ToolDisplay,
@@ -312,6 +313,22 @@ export function buildSettingsViewData(input: SettingsViewInput): SettingsViewDat
           },
         },
         {
+          id: 'panelLayout',
+          label: 'Inspector & doc review dock layout',
+          hint: 'Center modal blocks the view; Right side sheet docks beside the live conversation',
+          changed: userPrefs.panelLayout !== DEFAULT_PREFS.panelLayout,
+          defaultLabel: DEFAULT_PREFS.panelLayout,
+          control: {
+            k: 'choice',
+            value: userPrefs.panelLayout,
+            style: 'segmented',
+            options: [
+              { value: 'modal', label: 'Center modal' },
+              { value: 'sheet', label: 'Right side sheet' },
+            ],
+          },
+        },
+        {
           id: 'showKeyLegend',
           label: 'Show shortcut legend below dock',
           hint: 'Approval shortcuts still appear automatically while a permission prompt is active',
@@ -562,6 +579,7 @@ const VALID_DENSITIES = new Set<TranscriptDensity>(['comfortable', 'compact']);
 const VALID_MOTIONS = new Set<MotionPref>(['auto', 'full', 'reduced']);
 const VALID_SURFACE_FONTS = new Set<SurfaceFontPref>(['sans', 'mono']);
 const VALID_SURFACE_MODES = new Set<SurfaceModePref>(['screen', 'native-chat']);
+const VALID_PANEL_LAYOUTS = new Set<PanelLayoutPref>(['modal', 'sheet']);
 const BOOLEAN_PREF_KEYS = new Set<keyof UserPrefs>([
   'thoughtExpanded',
   'showTimestamps',
@@ -596,6 +614,9 @@ export function patchForLocalPrefChange(
   }
   if (rowId === 'surfaceMode' && typeof event.value === 'string' && VALID_SURFACE_MODES.has(event.value as SurfaceModePref)) {
     return { surfaceMode: event.value as SurfaceModePref };
+  }
+  if (rowId === 'panelLayout' && typeof event.value === 'string' && VALID_PANEL_LAYOUTS.has(event.value as PanelLayoutPref)) {
+    return { panelLayout: event.value as PanelLayoutPref };
   }
   if (rowId === 'composerLines') {
     const n = Number(event.value);

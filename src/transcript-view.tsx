@@ -612,6 +612,7 @@ export interface EntryCallbacks {
   onReloadSession?(): void;
   onHandoffOfficialAgy?(reason: string, returnPanel?: 'plugins' | 'mcp'): void;
   onOpenExternalUrl?(url: string): void;
+  onOpenDocReview?(title: string, text: string, sourcePath?: string): void;
 }
 
 export function Entry({ entry, continued, streaming, recent, turnNumber, callbacks }: {
@@ -662,19 +663,31 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
             { act: 'resend', icon: 'repeat', title: 'Load into composer' },
             ...(callbacks.onTogglePin ? [{ act: 'pin', icon: 'compass', title: isPinned ? 'Unpin turn' : 'Pin turn' }] : []),
           ]
-          : [{ act: 'copy', icon: 'copy', title: 'Copy response' }]}
+          : [
+            { act: 'copy', icon: 'copy', title: 'Copy response' },
+            ...(!streaming && displayText.length >= 60 && callbacks.onOpenDocReview
+              ? [{ act: 'review-doc', icon: 'file' as const, title: 'Review & comment in doc view' }]
+              : []),
+          ]}
         onMenu={{
           Copy: () => callbacks.onCopy(entry.text),
           ...(entry.role === 'user' ? {
             'Load into composer': () => callbacks.onResend(entry.text),
             ...(callbacks.onTogglePin ? { [isPinned ? 'Unpin turn' : 'Pin turn']: () => callbacks.onTogglePin?.(entry.id) } : {}),
-          } : {}),
+          } : {
+            ...(displayText && callbacks.onOpenDocReview ? {
+              'Review in doc view': () => callbacks.onOpenDocReview?.('Assistant response', displayText),
+            } : {}),
+          }),
           'Export transcript': callbacks.onExport,
         }}
         onAction={{
           copy: () => callbacks.onCopy(entry.text),
           resend: () => callbacks.onResend(entry.text),
           pin: () => callbacks.onTogglePin?.(entry.id),
+          'review-doc': () => {
+            if (displayText) callbacks.onOpenDocReview?.('Assistant response', displayText);
+          },
         }}>
         {entry.images?.map((img, idx) => {
           const blob = callbacks.getBlob(`${entry.id}:img:${idx}`, img.data, img.mimeType);
