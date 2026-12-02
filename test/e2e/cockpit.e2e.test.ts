@@ -125,4 +125,71 @@ describe('agy-tern v1.0.0 cockpit native E2E', () => {
     expect(surface.role).toBe('omp.session');
     harness.assertWireInvariants();
   }, 15_000);
+
+  test('supports sticky /pin-file across turns, inline <questions>, telemetry <chart> in /context, and /rewind picker', async () => {
+    const iso: IsolatedEnv = await createIsolatedEnv({
+      prefix: 'agy-e2e-v2-',
+      seedFiles: {
+        'src/app.ts': 'export const version = 2;\n',
+        'README.md': '# V2 Demo\n',
+      },
+    });
+    cleanups.push(() => iso.cleanup());
+
+    const harness = await TspHarness.launch({
+      agyPath: E2E_AGENT_PATH,
+      isolatedEnv: iso,
+      cols: 120,
+      rows: 40,
+      kinds: [...KINDS, 'doc', 'web'],
+    });
+    cleanups.push(async () => { await harness.close(); });
+
+    await harness.waitForReady({ timeoutMs: 8_000 });
+
+    // 1. Pin a sticky file via /pin-file and verify chip appears in composer.
+    harness.sendPromptEvent('dock.shell.composer.line.draft', '/pin-file src/app.ts');
+    const pinChip = await harness.waitForNode(
+      node => node.k === 'attachment' && String(node.p['meta'] ?? '').includes('pinned sticky'),
+      4_000,
+    );
+    expect(pinChip.p['name']).toBe('app.ts');
+
+    // 2. Submit a turn that returns choice-based follow-up questions -> renders inline <questions> AND keeps sticky pin.
+    harness.sendPromptEvent('dock.shell.composer.line.draft', 'followup-inline');
+    const questionsNode = await harness.waitForNode(
+      node => node.k === 'questions' && node.p['variant'] === 'inline',
+      8_000,
+    );
+    await harness.waitForReady({ timeoutMs: 5_000 });
+    expect(questionsNode.p['variant']).toBe('inline');
+
+    // Sticky pinned file chip must still remain in composer after turn completes.
+    const survivingPin = harness.findByKind('attachment', 'dock').find(node => String(node.p['meta'] ?? '').includes('pinned sticky'));
+    expect(survivingPin).toBeDefined();
+
+    // 3. Open /context and verify Sticky Pinned Files section + Turn Latency telemetry <chart kind="bars">.
+    harness.sendPromptEvent('dock.shell.composer.line.draft', '/context');
+    const chartNode = await harness.waitForNode(
+      node => node.k === 'chart' && node.p['kind'] === 'bars',
+      5_000,
+    );
+    expect(chartNode.p['unit']).toBe('s');
+    await harness.waitForText('Sticky Pinned Files', 'layer', 3_000);
+    harness.sendKey('esc');
+    const closeDeadline = Date.now() + 4_000;
+    while (harness.findById('layer.panel') && Date.now() < closeDeadline) {
+      await new Promise(resolveDelay => setTimeout(resolveDelay, 25));
+    }
+    expect(harness.findById('layer.panel')).toBeUndefined();
+
+    // 4. Open /rewind picker cleanly.
+    harness.sendPromptEvent('dock.shell.composer.line.draft', '/rewind');
+    const rewindPicker = await harness.waitForNode(
+      node => node.k === 'picker' && String(node.p['title'] ?? '').includes('Turn checkpoints'),
+      5_000,
+    );
+    expect(rewindPicker.p['title']).toContain('/rewind');
+    harness.assertWireInvariants();
+  }, 20_000);
 });

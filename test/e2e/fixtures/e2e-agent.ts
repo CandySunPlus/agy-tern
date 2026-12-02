@@ -1073,6 +1073,13 @@ const connection = agent({ name: 'e2e-protocol-fixture' })
       });
       await text('# Cockpit Verification Plan\n\nDev preview running at http://localhost:5173/dashboard.\n\nReview this plan and add margin comments for any required follow-up edits.');
       return { stopReason: 'end_turn' };
+    } else if (command === 'followup-inline') {
+      await text([
+        'Which deployment target should we use next?',
+        '1. **Staging** - Deploy to staging first',
+        '2. **Production** - Deploy directly to production',
+      ].join('\n'));
+      return { stopReason: 'end_turn' };
     } else if (command === '/help') {
       await text(`Local fixture commands: ${availableCommands.map(entry => `/${entry.name}`).join(', ')}`);
     } else if (command === '/model') {

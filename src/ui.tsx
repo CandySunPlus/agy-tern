@@ -2680,8 +2680,12 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       return;
     }
     if (command.local) {
-      if (args && command.local !== 'model' && command.local !== 'effort' && command.local !== 'mode' && command.local !== 'sessions' && command.local !== 'rename' &&
-        command.local !== 'export' && command.local !== 'find' && command.local !== 'turns' && command.local !== 'templates' && command.local !== 'help') {
+      const acceptsArgs = Boolean(command.hint) ||
+        command.local === 'sessions' ||
+        command.local === 'rename' ||
+        command.local === 'templates' ||
+        command.local === 'help';
+      if (args && !acceptsArgs) {
         stateManager.getConversation().notice(`/${command.name} does not take arguments in this frontend.`, true);
         render();
         return;
