@@ -508,3 +508,150 @@ end)
 tern.on("agent_finished", function(_ev, cx)
 	refresh_deck(cx)
 end)
+
+-- Carly orchestrator integration: allow Tern's Carly meta-agent to inspect, focus,
+-- dispatch prompts to, and launch parallel git-worktree agy-tern panes.
+if tern.carly then
+	tern.carly.export("list_panes", {
+		sig = "() -> { { pane: number, workspace: string, title: string, state: string, focused: boolean } }",
+		doc = "List every live agy-tern pane in this Tern window with its workspace, title, and live state (waiting_input, working, idle).",
+	}, function(cx, _call)
+		refresh_deck(cx)
+		local out = {}
+		for _, entry in deck_entries do
+			table.insert(out, {
+				pane = entry.id,
+				workspace = entry.workspace,
+				title = entry.title,
+				state = entry.state,
+				focused = entry.focused,
+			})
+		end
+		return out
+	end)
+
+	tern.carly.export("focus_waiting", {
+		sig = "() -> { focused: number?, state: string? }",
+		doc = "Focus the next agy-tern pane awaiting tool approval (or working if none are waiting).",
+	}, function(cx, _call)
+		refresh_deck(cx)
+		local focused_id = nil
+		pcall(function()
+			focused_id = cx.session:focused()
+		end)
+		local target = nil
+		for _, entry in deck_entries do
+			if entry.state == "waiting_input" and entry.id ~= focused_id then
+				target = entry
+				break
+			end
+		end
+		if not target then
+			for _, entry in deck_entries do
+				if entry.state == "working" and entry.id ~= focused_id then
+					target = entry
+					break
+				end
+			end
+		end
+		if not target then
+			target = deck_entries[1]
+		end
+		if not target then
+			return { focused = nil, state = nil }
+		end
+		pcall(function()
+			cx.layout:focus(target.id)
+		end)
+		refresh_deck(cx)
+		return { focused = target.id, state = target.state }
+	end)
+
+	tern.carly.export("dispatch", {
+		sig = "(pane_id: number, prompt: string) -> { ok: boolean, pane: number, error: string? }",
+		doc = "Submit a prompt to a running agy-tern pane by pane id.",
+	}, function(pane_id, prompt, cx, _call)
+		if type(pane_id) ~= "number" or type(prompt) ~= "string" or prompt == "" then
+			return { ok = false, pane = 0, error = "pane_id (number) and non-empty prompt (string) are required" }
+		end
+		local ok_ask = pcall(function()
+			cx.agents:ask(pane_id, prompt)
+		end)
+		if ok_ask then
+			return { ok = true, pane = pane_id }
+		end
+		local ok_run, err = pcall(function()
+			cx:run(pane_id, prompt .. "\r")
+		end)
+		if ok_run then
+			return { ok = true, pane = pane_id }
+		end
+		return { ok = false, pane = pane_id, error = tostring(err) }
+	end)
+
+	tern.carly.export("open_worktree", {
+		sig = "(branch: string, cwd: string?) -> { ok: boolean, path: string?, error: string? }",
+		doc = "Create a sibling git worktree for branch and launch a parallel agy-tern session in a new Tern tab.",
+	}, function(branch, cwd, cx, call)
+		if type(branch) ~= "string" or branch == "" or string.sub(branch, 1, 1) == "-" or string.find(branch, "%s") then
+			return { ok = false, error = "invalid branch name" }
+		end
+		local base_cwd = cwd
+		if type(base_cwd) ~= "string" or base_cwd == "" then
+			local focused_id = cx.session:focused()
+			local focused_pane = if focused_id then cx.session:pane(focused_id) else nil
+			base_cwd = if focused_pane and type(focused_pane.cwd) == "string" then focused_pane.cwd else nil
+		end
+		if not base_cwd or base_cwd == "" then
+			return { ok = false, error = "could not resolve workspace directory" }
+		end
+		local slug = string.gsub(branch, "[^%w%._%-]+", "-")
+		tern.process.run({ "git", "-C", base_cwd, "rev-parse", "--show-toplevel" }, { timeout_ms = 5000 }, function(top_res, _top_cx)
+			if top_res.status ~= 0 then
+				call:reply({ ok = false, error = "not a git repository" })
+				return
+			end
+			local top = string.gsub(top_res.stdout, "%s+$", "")
+			local parent = string.match(top, "^(.*)/[^/]+$") or "."
+			local repo = string.match(top, "([^/]+)$") or "repo"
+			local wt_path = parent .. "/" .. repo .. "-wt-" .. slug
+			tern.process.run({ "git", "-C", top, "worktree", "add", "-b", branch, wt_path }, { timeout_ms = 15000 }, function(wt_res, _wt_cx)
+				if wt_res.status ~= 0 then
+					call:reply({ ok = false, error = string.gsub(wt_res.stderr, "%s+$", "") })
+					return
+				end
+				tern.process.run({ "tern", "new", "tab", "--cwd", wt_path, "--", "agy-tern" }, { timeout_ms = 5000 }, function(tab_res, _tab_cx)
+					if tab_res.status ~= 0 then
+						call:reply({ ok = false, path = wt_path, error = string.gsub(tab_res.stderr, "%s+$", "") })
+						return
+					end
+					call:reply({ ok = true, path = wt_path })
+				end)
+			end)
+		end)
+		return call:wait(25000)
+	end)
+
+	tern.carly.context(function(cx)
+		refresh_deck(cx)
+		if #deck_entries == 0 then
+			return nil
+		end
+		local waiting = 0
+		local working = 0
+		for _, entry in deck_entries do
+			if entry.state == "waiting_input" then
+				waiting += 1
+			elseif entry.state == "working" then
+				working += 1
+			end
+		end
+		return "agy-tern panes: "
+			.. tostring(#deck_entries)
+			.. " total ("
+			.. tostring(waiting)
+			.. " waiting_input, "
+			.. tostring(working)
+			.. " working)"
+	end)
+end

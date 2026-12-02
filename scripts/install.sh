@@ -264,6 +264,9 @@ install_tern_bridge_plugin() {
   mkdir -p "$TERN_PLUGIN_DIR"
   cp "$plugin_src/plugin.toml" "$TERN_PLUGIN_DIR/plugin.toml"
   cp "$plugin_src/window.luau" "$TERN_PLUGIN_DIR/window.luau"
+  if [[ -f "$plugin_src/host.luau" ]]; then
+    cp "$plugin_src/host.luau" "$TERN_PLUGIN_DIR/host.luau"
+  fi
   printf 'Installed Tern bridge plugin to %s\n' "$TERN_PLUGIN_DIR"
 }
 

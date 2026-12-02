@@ -1,6 +1,25 @@
 schema = 1
 id = "agy-tern-bridge"
 name = "agy-tern Bridge"
-version = "1.0.0"
-description = "Tern companion bridge for agy-tern: Mission Control agent deck widget, jump-to-waiting command, clipboard image paste, Ctrl+Home/End scroll, and overlay-aware Ctrl+A"
+version = "2.0.0"
+description = "Tern companion plugin for agy-tern: persistent Mission Control block, agy CLI lenses, Carly orchestrator exports, agy-deck widget, and shortcut bridges"
 window = "window.luau"
+host = "host.luau"
+
+[[blocks]]
+id = "mission-control"
+title = "Antigravity Mission Control"
+icon = "tern"
+
+[[lenses]]
+id = "agy-cli"
+match = [
+  "agy usage",
+  "agy usage *",
+  "agy conversations list",
+  "agy conversations list *",
+  "agy mcp list",
+  "agy mcp list *",
+  "agy plugin list",
+  "agy plugin list *",
+]
