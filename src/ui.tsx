@@ -67,6 +67,14 @@ import {
 import { emitProgramStatus, openAgyTernInTernPane, openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention, startAgyMicServe, type ManagedMicServe, type ProgramStatusState } from './tern-window';
 import { createGitWorktree, listGitWorktrees, removeGitWorktree, type GitWorktreeEntry } from './worktrees';
 import {
+  captureGitCheckpoint,
+  diffCheckpointAgainstWorkingTree,
+  MAX_CHECKPOINTS_PER_SESSION,
+  restoreGitCheckpoint,
+  type CheckpointDiffSummary,
+  type TurnCheckpoint,
+} from './checkpoints';
+import {
   DEFAULT_MODEL_ID,
   DEFAULT_PREFS,
   DEFAULT_THINKING_ID,
@@ -384,6 +392,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   let templatesList: PromptTemplate[] = [];
   let worktreesList: GitWorktreeEntry[] = [];
   let worktreesLoading = false;
+  const checkpointDiffCache = new Map<string, { status: 'loading' | 'ready'; summary?: CheckpointDiffSummary; error?: string }>();
   const loadedPrefs = prefsStore.loadSync();
   let userPrefs: UserPrefs = {
     ...loadedPrefs,
@@ -1942,6 +1951,77 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     });
   }
 
+  function recordTurnCheckpoint(turnNumber: number, promptLabel: string, notifyUser = false): void {
+    const targetState = stateManager.getActive();
+    void captureGitCheckpoint(options.cwd, turnNumber, promptLabel).then(ckpt => {
+      if (quitting || !ckpt) {
+        if (notifyUser && !quitting) showToast('Checkpoint unavailable', 'Not inside a git repository with commits');
+        return;
+      }
+      targetState.checkpoints.push(ckpt);
+      if (targetState.checkpoints.length > MAX_CHECKPOINTS_PER_SESSION) {
+        targetState.checkpoints.splice(0, targetState.checkpoints.length - MAX_CHECKPOINTS_PER_SESSION);
+      }
+      checkpointDiffCache.delete(ckpt.id);
+      if (notifyUser) {
+        showToast(`Captured checkpoint #${ckpt.turnNumber}`, `tree ${ckpt.treeHash.slice(0, 8)}`);
+      }
+      if (panel?.kind === 'rewind') render();
+    }).catch(() => {});
+  }
+
+  function loadCheckpointDiff(ckpt: TurnCheckpoint): void {
+    const existing = checkpointDiffCache.get(ckpt.id);
+    if (existing?.status === 'loading') return;
+    checkpointDiffCache.set(ckpt.id, { status: 'loading' });
+    void diffCheckpointAgainstWorkingTree(options.cwd, ckpt.treeHash).then(summary => {
+      if (quitting) return;
+      checkpointDiffCache.set(ckpt.id, { status: 'ready', summary });
+      if (panel?.kind === 'rewind') render();
+    }).catch(err => {
+      if (quitting) return;
+      checkpointDiffCache.set(ckpt.id, { status: 'ready', error: err instanceof Error ? err.message : String(err) });
+      if (panel?.kind === 'rewind') render();
+    });
+  }
+
+  function confirmRestoreCheckpoint(ckpt: TurnCheckpoint): void {
+    if (busy) {
+      showToast('Wait for the active turn before restoring a checkpoint');
+      return;
+    }
+    const cached = checkpointDiffCache.get(ckpt.id);
+    const count = cached?.summary?.changedFiles.length ?? 0;
+    const filesHint = count > 0
+      ? `${count} tracked file(s) will be restored to Turn #${ckpt.turnNumber} (${cached!.summary!.changedFiles.slice(0, 5).join(', ')}${count > 5 ? ', ...' : ''}).`
+      : `All tracked files will be restored to the snapshot before Turn #${ckpt.turnNumber} (${ckpt.treeHash.slice(0, 8)}).`;
+    openPanel({
+      kind: 'confirm',
+      title: `Rewind workspace to Turn #${ckpt.turnNumber}?`,
+      detail: `${filesHint} Untracked files are never deleted.`,
+      actionLabel: 'Restore checkpoint',
+      returnTo: { kind: 'rewind' },
+      onConfirm: () => {
+        closePanel();
+        void restoreGitCheckpoint(options.cwd, ckpt.treeHash).then(res => {
+          if (quitting) return;
+          checkpointDiffCache.clear();
+          gitDiffCache.clear();
+          void detectGitStatus(options.cwd).then(rows => {
+            if (!quitting) { gitChanges = rows; render(); }
+          }).catch(() => {});
+          stateManager.getConversation().notice(
+            `Rewound ${res.restoredFiles.length} tracked file(s) to checkpoint before Turn #${ckpt.turnNumber} (${ckpt.treeHash.slice(0, 8)}).`,
+          );
+          showToast('Workspace rewound', `${res.restoredFiles.length} tracked file(s) restored`);
+          render();
+        }).catch(err => {
+          if (!quitting) showToast('Checkpoint restore failed', err instanceof Error ? err.message : String(err));
+        });
+      },
+    });
+  }
+
   function setWorkspaceEntries(entries: WorkspaceEntry[]): void {
     workspaceEntries = entries;
     workspaceEntriesVersion++;
@@ -2388,7 +2468,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const isPickerPanel = next.kind === 'commands' || next.kind === 'config' || next.kind === 'sessions' ||
       next.kind === 'changes' || next.kind === 'find' || next.kind === 'turns' || next.kind === 'queue' ||
       next.kind === 'tasks' || next.kind === 'mcp' || next.kind === 'plugins' ||
-      next.kind === 'agents' || next.kind === 'templates' || next.kind === 'worktrees';
+      next.kind === 'agents' || next.kind === 'templates' || next.kind === 'worktrees' || next.kind === 'rewind';
     const followUpFocus = next.kind === 'followup' ? followUpFocusTarget(followUpState) : null;
     const targetFocus = next.kind === 'settings' ? 'layer.prefs'
       : isPickerPanel && !needsCustomFocus ? 'layer.picker'
@@ -2402,6 +2482,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     if (next.kind === 'mcp' || next.kind === 'plugins' || next.kind === 'agents') loadExtensions(next.kind);
     if (next.kind === 'templates') loadTemplates();
     if (next.kind === 'worktrees') refreshWorktrees();
+    if (next.kind === 'rewind') checkpointDiffCache.clear();
     if (next.kind === 'sessions' && agent?.capabilities.listSessions) {
       if (sessionsPrefetchInFlight) {
         sessionsLoading = true;
@@ -2692,6 +2773,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           openPanel({ kind: 'worktrees' });
           return;
         }
+        case 'rewind': {
+          openPanel({ kind: 'rewind' });
+          return;
+        }
         case 'mic': {
           closePanel();
           toggleMicServe(args);
@@ -2787,6 +2872,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       ? `${missingImageTokens.join(' ')}${text ? `\n\n${text}` : ''}`
       : text;
     activeConv.startPrompt(transcriptText, clockTime());
+    const turnNumber = activeConv.entries.filter(e => e.type === 'message' && e.role === 'user').length;
+    recordTurnCheckpoint(turnNumber, text);
     render();
     surface?.scroll('main.conversation', 'end');
     const activeAgent = agent;
@@ -3139,7 +3226,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
 
   function panelChoices(): Choice[] {
     if (!panel || panel.kind === 'report' || panel.kind === 'changes' || panel.kind === 'find' || panel.kind === 'inspect' ||
-      panel.kind === 'doc-review' || panel.kind === 'worktrees' || panel.kind === 'commands' || panel.kind === 'mcp' || panel.kind === 'plugins' || panel.kind === 'agents' ||
+      panel.kind === 'doc-review' || panel.kind === 'worktrees' || panel.kind === 'rewind' || panel.kind === 'commands' || panel.kind === 'mcp' || panel.kind === 'plugins' || panel.kind === 'agents' ||
       panel.kind === 'templates' || panel.kind === 'sessions' || panel.kind === 'settings') return [];
     let choices: Choice[];
     if (panel.kind === 'account' || panel.kind === 'account-switch') {
@@ -3612,6 +3699,14 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       onCreateWorktree: createAndLaunchWorktree,
       onOpenWorktreePane: openWorktreePane,
       onRemoveWorktree: confirmRemoveWorktree,
+      checkpoints: st.checkpoints,
+      checkpointDiffCache,
+      onLoadCheckpointDiff: loadCheckpointDiff,
+      onCaptureManualCheckpoint: () => {
+        const nextTurn = conv.entries.filter(e => e.type === 'message' && e.role === 'user').length;
+        recordTurnCheckpoint(nextTurn, 'Manual snapshot', true);
+      },
+      onRestoreCheckpoint: confirmRestoreCheckpoint,
     });
   }
 
@@ -5001,7 +5096,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         }
         const configOpt = current.kind === 'config' ? metadata.configOptions.find(candidate => candidate.id === current.id) : undefined;
         if (current.kind === 'commands' || current.kind === 'mcp' || current.kind === 'plugins' || current.kind === 'agents' ||
-          current.kind === 'templates' || current.kind === 'worktrees' || current.kind === 'find' || current.kind === 'turns' || current.kind === 'queue' ||
+          current.kind === 'templates' || current.kind === 'worktrees' || current.kind === 'rewind' || current.kind === 'find' || current.kind === 'turns' || current.kind === 'queue' ||
           current.kind === 'tasks' || current.kind === 'changes' || current.kind === 'sessions' ||
           (current.kind === 'config' && configOpt?.type === 'select')) {
           let tabIds: string[] = [];
@@ -5057,6 +5152,16 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             activate = chosenId => {
               const entry = matches.find(w => w.path === chosenId);
               if (entry) openWorktreePane(entry.path, 'tab');
+            };
+          } else if (current.kind === 'rewind') {
+            tabIds = ['all'];
+            const needle = panelDraft.text.trim().toLowerCase();
+            const matches = [...stateManager.getActive().checkpoints].reverse().filter(c =>
+              !needle || `#${c.turnNumber} ${c.promptPreview} ${c.branch ?? ''} ${c.treeHash}`.toLowerCase().includes(needle));
+            visibleIds = matches.map(c => c.id);
+            activate = chosenId => {
+              const ckpt = matches.find(c => c.id === chosenId);
+              if (ckpt && !busy) confirmRestoreCheckpoint(ckpt);
             };
           } else if (current.kind === 'find') {
             tabIds = ['all', 'message', 'tool', 'thought'];

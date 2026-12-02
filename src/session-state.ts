@@ -1,6 +1,7 @@
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import type { Draft } from './draft';
 import type { LoadedImageAttachment } from './files';
+import type { TurnCheckpoint } from './checkpoints';
 import { Conversation, type TranscriptEntry } from './model';
 
 export const DEFAULT_HISTORY_VISIBLE = 30;
@@ -38,6 +39,7 @@ export interface SessionUiState {
   historyVisibleCount: number;
   previewedMedia: Set<string>;
   pinnedTurnIds: Set<string>;
+  checkpoints: TurnCheckpoint[];
 }
 
 export function createSessionUiState(sessionId: string, initialDraft?: Draft): SessionUiState {
@@ -61,6 +63,7 @@ export function createSessionUiState(sessionId: string, initialDraft?: Draft): S
     historyVisibleCount: DEFAULT_HISTORY_VISIBLE,
     previewedMedia: new Set<string>(),
     pinnedTurnIds: new Set<string>(),
+    checkpoints: [],
   };
 }
 

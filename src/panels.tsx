@@ -20,6 +20,7 @@ import type { WorkspaceProfile } from './workspace-profiles';
 import { isAllowedWebPreviewUrl } from './output-parser';
 import { isMarkdownFilePath, type DocReviewState } from './doc-review';
 import type { GitWorktreeEntry } from './worktrees';
+import type { CheckpointDiffSummary, TurnCheckpoint } from './checkpoints';
 import { TernDoc, TernWeb } from './tern-elements';
 import {
   DEFAULT_MODEL_ID,
@@ -120,6 +121,7 @@ export type Panel =
   | { kind: 'profile' }
   | { kind: 'worktrees' }
   | { kind: 'worktree-new' }
+  | { kind: 'rewind' }
   | { kind: 'confirm'; title: string; detail: string; actionLabel: string; returnTo?: Panel; onConfirm(): void }
   | { kind: 'inspect'; title: string; subtitle?: string; item: InspectTarget }
   | { kind: 'doc-review' }
@@ -297,6 +299,11 @@ export interface PanelRenderContext {
   onCreateWorktree?(branch: string, launchMode: 'tab' | 'right'): void;
   onOpenWorktreePane?(worktreePath: string, mode: 'tab' | 'right'): void;
   onRemoveWorktree?(entry: GitWorktreeEntry): void;
+  checkpoints?: readonly TurnCheckpoint[];
+  checkpointDiffCache?: ReadonlyMap<string, { status: 'loading' | 'ready'; summary?: CheckpointDiffSummary; error?: string }>;
+  onLoadCheckpointDiff?(checkpoint: TurnCheckpoint): void;
+  onCaptureManualCheckpoint?(): void;
+  onRestoreCheckpoint?(checkpoint: TurnCheckpoint): void;
 }
 
 function renderPrefsPanel(ctx: PanelRenderContext): JSX.Element {
@@ -2510,12 +2517,100 @@ function renderWorktreesPicker(ctx: PanelRenderContext): JSX.Element {
   </picker>;
 }
 
+function renderRewindPicker(ctx: PanelRenderContext): JSX.Element {
+  const query = ctx.panelDraft.text.trim().toLowerCase();
+  const ordered = [...(ctx.checkpoints ?? [])].reverse();
+  const filtered = ordered.filter(item =>
+    !query || `#${item.turnNumber} ${item.promptPreview} ${item.branch ?? ''} ${item.treeHash}`.toLowerCase().includes(query));
+  const order = filtered.map(item => item.id);
+  const selectedId = order.includes(ctx.pickerSelected) ? ctx.pickerSelected : (order[0] ?? '');
+  const highlighted = filtered.find(item => item.id === selectedId);
+  if (highlighted && ctx.onLoadCheckpointDiff) {
+    const cached = ctx.checkpointDiffCache?.get(highlighted.id);
+    if (!cached) {
+      const target = highlighted;
+      queueMicrotask(() => ctx.onLoadCheckpointDiff?.(target));
+    }
+  }
+  const activeDiff = highlighted ? ctx.checkpointDiffCache?.get(highlighted.id) : undefined;
+  const changedCount = activeDiff?.summary?.changedFiles.length ?? 0;
+
+  const items: PickerItem[] = filtered.map(ckpt => {
+    const timeStr = new Date(ckpt.createdAt).toTimeString().slice(0, 8);
+    return {
+      id: ckpt.id,
+      label: `Turn #${ckpt.turnNumber}: ${ckpt.promptPreview}`,
+      detail: `${timeStr} · ${ckpt.branch ?? 'detached'} @ ${ckpt.headShort} · tree ${ckpt.treeHash.slice(0, 8)}`,
+      badges: [{ text: `#${ckpt.turnNumber}`, tone: 'info' as const }],
+      node: 'pv',
+    };
+  });
+
+  return <picker key="picker" size={ctx.rLayout.panelSize} title="Turn checkpoints (/rewind)" icon="history"
+    subtitle="Lightweight git write-tree snapshots captured before each turn (never touches git stash or index)"
+    placeholder="Filter checkpoints by turn #, prompt, or branch..."
+    query={ctx.panelDraft.text} cursor={ctx.panelDraft.cursor} onEdit={ctx.onEditPanelDraft}
+    order={order} items={items} selected={selectedId}
+    state="ready"
+    empty="No git checkpoints captured yet. Submit a turn inside a git repo or click Capture now."
+    preview={highlighted ? 'below' : 'none'}
+    actions={[
+      ...(ctx.onCaptureManualCheckpoint ? [{ id: 'capture', label: 'Capture now' }] : []),
+      ...(highlighted && activeDiff?.summary?.diffText ? [{ id: 'inspect', label: 'Inspect diff' }] : []),
+      ...(highlighted && ctx.onRestoreCheckpoint ? [{
+        id: 'restore',
+        label: changedCount > 0 ? `Restore (${changedCount} files)` : 'Restore',
+        primary: true,
+        keys: ['enter'],
+        disabled: (ctx.busy || changedCount === 0) ? (true as const) : undefined,
+      }] : []),
+      { id: 'close', label: 'Close', keys: ['esc'] },
+    ]}
+    onSelect={event => ctx.onSetPickerSelected(event.item)}
+    onActivate={event => {
+      const target = filtered.find(item => item.id === event.item) ?? highlighted;
+      if (target && !ctx.busy) ctx.onRestoreCheckpoint?.(target);
+    }}
+    onAction={{
+      capture: () => ctx.onCaptureManualCheckpoint?.(),
+      inspect: () => {
+        if (highlighted && activeDiff?.summary?.diffText) {
+          ctx.onOpenInspect(
+            `Checkpoint #${highlighted.turnNumber} diff`,
+            { type: 'file', path: `checkpoint-${highlighted.turnNumber}.diff`, content: activeDiff.summary.diffText },
+            `${changedCount} changed file(s) since Turn #${highlighted.turnNumber}`,
+          );
+        }
+      },
+      restore: () => { if (highlighted && !ctx.busy) ctx.onRestoreCheckpoint?.(highlighted); },
+      close: ctx.onClosePanel,
+    }}>
+    {highlighted && <col key="pv" gap="xs">
+      <kv items={[
+        { k: 'Checkpoint', v: `Turn #${highlighted.turnNumber} (${highlighted.treeHash.slice(0, 12)})` },
+        { k: 'Prompt', v: highlighted.promptPreview },
+        {
+          k: 'Files changed since checkpoint',
+          v: !activeDiff || activeDiff.status === 'loading'
+            ? 'Computing git diff...'
+            : activeDiff.error
+              ? `Error: ${activeDiff.error}`
+              : changedCount === 0
+                ? 'Working tree matches this checkpoint (0 tracked changes)'
+                : `${changedCount} file(s): ${activeDiff.summary!.changedFiles.slice(0, 6).join(', ')}${changedCount > 6 ? `, +${changedCount - 6} more` : ''}`,
+        },
+      ]} />
+    </col>}
+  </picker>;
+}
+
 /** Render the active modal picker, prefs window, report overlay, or inspector dialog. */
 export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
   const currentPanel = ctx.panel;
   if (currentPanel.kind === 'settings') return renderPrefsPanel(ctx);
   if (currentPanel.kind === 'doc-review') return renderDocReviewOverlay(ctx);
   if (currentPanel.kind === 'worktrees') return renderWorktreesPicker(ctx);
+  if (currentPanel.kind === 'rewind') return renderRewindPicker(ctx);
   if (currentPanel.kind === 'followup') return renderFollowUpOverlay(ctx, currentPanel);
   if (currentPanel.kind === 'keys') return renderKeysOverlay(ctx);
   if (currentPanel.kind === 'commits') return renderCommitsOverlay(ctx);
