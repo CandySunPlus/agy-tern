@@ -1,6 +1,6 @@
-# agy-tern Feature Reference (v0.1.0 to v1.0.0)
+# agy-tern Feature Reference (v0.1.0 to v2.0.0)
 
-This document summarizes every user-facing capability shipped in `agy-tern` from its initial release through `v1.0.0`.
+This document summarizes every user-facing capability shipped in `agy-tern` from its initial release through `v2.0.0`.
 
 For chronological release notes, see [CHANGELOG.md](CHANGELOG.md). For installation and quickstart instructions, see [README.md](README.md).
 
@@ -56,7 +56,7 @@ For chronological release notes, see [CHANGELOG.md](CHANGELOG.md). For installat
 - **Clipboard Image Paste**: Attach screenshots and copied image files via `Ctrl+V` (with `agy-tern-bridge`), `Alt+V`, or `/paste-image` on Wayland (`wl-paste`), X11 (`xclip`), and macOS (`osascript` / `pngpaste`), plus auto-attach for pasted image paths.
 - **Prompt Queue (`/queue`)**: Queue multiple follow-up prompts while a turn is streaming; send the head item, reorder (`Move up`/`Move down`), edit back into draft, or drop items at any time.
 - **Workspace Prompt Templates (`/templates`)**: Save, search, insert, and delete reusable per-workspace prompts.
-- **Composer Control Bar & Smart Context Advisor**: Clickable model, thinking effort, mode, usage, and context meter controls directly under the composer, with a 1-click **Compact** advisor when context usage crosses 75% or 90% and a per-attachment token breakdown inside `/context`.
+- **Composer Control Bar, Sticky Pinned Files & Turn Telemetry**: Clickable model, thinking effort, mode, usage, and context meter controls directly under the composer, with a 1-click **Compact** advisor when context usage crosses 75% or 90%, sticky pinned files (`/pin-file [path|clear]` or **Pin sticky** in the file inspector) that stay attached across turns until unpinned, a per-attachment token breakdown, and native `<chart kind="bars">` / `<chart kind="line">` turn latency & context growth telemetry inside `/context`.
 
 ---
 
@@ -69,7 +69,8 @@ For chronological release notes, see [CHANGELOG.md](CHANGELOG.md). For installat
   - Quick session tab strip above the transcript (`Ctrl+Tab` / `Alt+1..6`, toggleable in `/settings`).
 - **Turn Outline & Fork Branching (`/turns`, `/outline`)**: Jump to any prompt turn, pin/unpin turns, reuse prompts, or **Fork from turn** to branch a new session carrying context from that turn onward. Double-`Esc` on an empty idle draft opens `/turns`.
 - **Transcript Search & Export (`/find`, `/export`)**: Filter messages, thoughts, tools, diffs, plans, and notices by category, or export the active transcript to Markdown or JSON inside the workspace.
-- **Parallel Git Worktree Sessions (`/worktree`)**: List worktrees, create sibling checkouts (`../<repo>-wt-<slug>`) for new or existing branches, launch isolated parallel `agy-tern` agents in new Tern tabs (`tern new tab`) or splits (`tern split`), and safely remove linked worktrees (main and active worktrees are protected).
+- **Parallel Git Worktree Sessions (`/worktree`, `/wt`)**: List worktrees, create sibling checkouts (`../<repo>-wt-<slug>`) for new or existing branches, launch isolated parallel `agy-tern` agents in new Tern tabs (`tern new tab`) or splits (`tern split`), and safely remove linked worktrees (main and active worktrees are protected).
+- **Lightweight Git Turn Checkpoints (`/rewind`, `/checkpoint`)**: Automatically captures tracked workspace state via a temporary `GIT_INDEX_FILE` + `git write-tree` before every turn (zero `git stash` pollution, zero real index mutation). Preview exact diffs since any turn, capture manual snapshots, and roll back tracked files cleanly with confirmation (untracked files are never deleted).
 - **Per-Workspace Presets (`/profile`)**: Save and auto-apply per-folder defaults (model, thinking effort, mode, `--add-dir`, and `AGY_ACCOUNT` sign-in hint) in `$XDG_STATE_HOME/agy-tern/profiles.json` (`0600`, zero credentials); explicit CLI flags always override saved presets.
 - **Follow-Edits Live Split (`/follow [on|off]`)**: Automatically previews edited files and generated image artifacts in a Tern preview split as tool steps finish.
 
@@ -84,7 +85,7 @@ For chronological release notes, see [CHANGELOG.md](CHANGELOG.md). For installat
 - **Usage, Quota & Account (`/usage`, `/account`, `/credits`, `/changelog`, `/permissions`)**:
   - Parses official `agy usage` (`1.5.22+` direct subcommand with `--print /usage` fallback) into quota meters, reset countdowns, daily **Antigravity usage activity heatmap**, and a structured **`Details`** tab.
   - Interactive official sign-in and account switching (with explicit shared-credential warning) and capability/sandbox audit in `/permissions`.
-- **Interactive Follow-Up Modals**: Handles ACP `elicitation/create` forms/URLs and structured Markdown follow-up questions with full keyboard navigation (`Tab`, arrows, custom answers, free notes).
+- **Interactive Follow-Up Questions (Inline & Modal)**: Renders choice-based assistant follow-up questions inline directly inside the transcript using Tern's native `<questions variant="inline">` element, and handles ACP `elicitation/create` forms/URLs and free-text follow-ups in a full keyboard-navigable modal (`Tab`, arrows, custom answers, free notes).
 - **Smooth Official CLI Handoff (`/agy`) & Loopback Voice (`/mic`)**:
   - `/agy` suspends and closes the Tern surface cleanly, hands off to official `agy --sandbox` (for `/plugin`, `/fork`, `/btw`), and resumes `agy-tern` automatically on exit.
   - `/mic [start|stop|status]` manages a loopback-only `agy mic-serve` (`127.0.0.1:4713`) subprocess with automatic cleanup on exit.
@@ -93,8 +94,11 @@ For chronological release notes, see [CHANGELOG.md](CHANGELOG.md). For installat
 
 ## 8. Bundled Tern Companion Plugin (`agy-tern-bridge`)
 
-Installed automatically into `~/.config/tern/plugins/agy-tern-bridge` by `scripts/install.sh` (disable with `--no-tern-plugin`; configure Tern defaults with `--configure-tern`):
+Installed automatically into `~/.config/tern/plugins/agy-tern-bridge` (`plugin.toml`, `window.luau`, `host.luau`) by `scripts/install.sh` (disable with `--no-tern-plugin`; configure Tern defaults with `--configure-tern`):
 
+- **Persistent Mission Control Block (`agy-tern-bridge.mission-control`)**: Daemon-backed `[[blocks]]` full-pane dashboard (`New Antigravity Mission Control block`) visible across Tern Desktop, Web, and Mobile showing all live `agy-tern` panes, status filters (`All`, `Active`, `Waiting`), 1-click **Focus**, **Interrupt (Esc)**, **Copy directory**, and **New agy-tern tab**.
+- **Native `agy` CLI Command Lenses (`agy-tern-bridge.agy-cli`)**: `[[lenses]]` host lens automatically transforming `agy usage`, `agy conversations list`, `agy mcp list`, and `agy plugin list` shell output in any regular Tern shell into native quota meters, summary stats, and tables (with clean fallback to raw output).
+- **Carly Orchestrator Exports (`tern.carly.export`)**: Exposes `list_panes`, `focus_waiting`, `dispatch`, and `open_worktree` plus a live `tern.carly.context` pane summary so Tern's Carly meta-agent can coordinate parallel `agy-tern` panes across worktrees.
 - **Mission Control `agy-deck` Widget**: Registers `tern.chrome.widget("agy-deck")` with a live status bar summary (`working`, `waiting`, `idle`) and a hover card listing every active `agy-tern` pane with 1-click **Focus** buttons.
 - **Jump to Waiting Pane**: Adds the `agy-tern-bridge.focus-waiting` command palette action to jump straight to any `agy-tern` pane awaiting tool approval.
 - **Native Program Icon**: Registers `tern.chrome.program_icon("agy-tern", "tern")` for Tern tabs, palette rows, and parked cards.

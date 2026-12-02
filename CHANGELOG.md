@@ -2,6 +2,27 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [2.0.0] - 2026-12-02
+
+### Added
+- **Persistent Mission Control Block (`[[blocks]]`) & Native `agy` CLI Lenses (`[[lenses]]`)**:
+  - Added [tern-plugin/agy-tern-bridge/host.luau](tern-plugin/agy-tern-bridge/host.luau) declaring a persistent daemon-backed `mission-control` block (**Antigravity Mission Control**) visible across Tern Desktop, Web, and Mobile with live status filters, pane table, 1-click **Focus** / **Interrupt (Esc)** / **Copy directory**, and **New agy-tern tab** launch.
+  - Added the `agy-cli` Tern command lens transforming `agy usage`, `agy conversations list`, `agy mcp list`, and `agy plugin list` shell output in any regular Tern shell into native Tern quota meters, stats, and structured tables (falling back cleanly to raw text when unmatched).
+  - Updated [scripts/install.sh](scripts/install.sh) to install `host.luau` alongside `plugin.toml` and `window.luau`, and included [FEATURES.md](FEATURES.md) in `.github/workflows/release.yml`.
+- **Carly Orchestrator Exports (`tern.carly.export`)**:
+  - Exported `list_panes`, `focus_waiting`, `dispatch`, and `open_worktree` plus a live `tern.carly.context` pane summary in [tern-plugin/agy-tern-bridge/window.luau](tern-plugin/agy-tern-bridge/window.luau) so Tern's Carly meta-agent can inspect, focus, prompt, and spawn parallel `agy-tern` worktree sessions.
+- **Git Turn Checkpoints & Safe Time-Travel Rollback (`/rewind`)**:
+  - Added [src/checkpoints.ts](src/checkpoints.ts) capturing lightweight `git write-tree` snapshots via a temporary `GIT_INDEX_FILE` before every turn (zero `git stash` clutter, zero mutation of the real git index, untracked files untouched).
+  - Added `/rewind` (aliases `/checkpoint`, `/checkpoints`) with live diff preview, full diff inspection, manual snapshot capture, and confirmed rollback ([src/panels.tsx](src/panels.tsx), [src/ui.tsx](src/ui.tsx)).
+- **Sticky Pinned Context Files (`/pin-file`), Inline `<questions>`, & Turn Telemetry Charts**:
+  - Added `/pin-file [path|clear]` (aliases `/pin`, `/unpin`) and a **Pin sticky** action in the file inspector so selected workspace files stay attached automatically across turns until unpinned ([src/session-state.ts](src/session-state.ts), [src/turn-telemetry.ts](src/turn-telemetry.ts), [src/ui.tsx](src/ui.tsx)).
+  - Rendered choice-based assistant follow-up questions inline inside the transcript using Tern's native `<questions variant="inline">` element alongside the modal fallback ([src/transcript-view.tsx](src/transcript-view.tsx)).
+  - Recorded per-turn latency, TTFT, throughput, and context growth in [src/turn-telemetry.ts](src/turn-telemetry.ts) and visualized them with Tern's native `<chart kind="bars">` and `<chart kind="line">` inside `/context`.
+
+### Fixed
+- Fixed `chooseCommand` in [src/ui.tsx](src/ui.tsx) to honor `hint`-declared local commands so `/pin-file`, `/doc`, `/worktree`, `/profile`, `/follow`, and `/mic` accept arguments cleanly.
+- Expanded [test/e2e/cockpit.e2e.test.ts](test/e2e/cockpit.e2e.test.ts) to cover sticky `/pin-file`, inline `<questions>`, telemetry `<chart>` rendering, and `/rewind`.
+
 ## [1.0.0] - 2026-12-02
 
 ### Added
