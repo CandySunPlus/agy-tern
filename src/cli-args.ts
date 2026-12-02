@@ -8,7 +8,7 @@ export const CLI_HELP = `agy-tern: native Tern frontend for the official Antigra
 Usage: agy-tern [--cwd DIRECTORY] [--add-dir DIRECTORY]... [--agy EXECUTABLE]
                 [--agent NAME] [--model MODEL] [--mode MODE] [--thinking LEVEL]
                 [--append-system-prompt TEXT] [--max-fps N] [--motion MODE]
-                [-c | --continue | --conversation SESSION_ID] [-i PROMPT | PROMPT]
+                [-c | --continue | -r | --resume ID | --conversation ID] [-i PROMPT | PROMPT]
        agy-tern update [--check] [--force] [--version TAG]
        agy-tern --doctor [--json]
        agy-tern --version
@@ -19,11 +19,12 @@ Usage: agy-tern [--cwd DIRECTORY] [--add-dir DIRECTORY]... [--agy EXECUTABLE]
   --agent NAME             Agent profile name passed to agy acp
   --model MODEL            Apply an initial ACP model ID or label after connecting
   --mode MODE              Apply an initial ACP session mode ID or label
-  --thinking LEVEL         Apply an initial ACP thinking level ID or label (alias: --effort)
+  --thinking LEVEL         Apply an initial ACP thinking level (low|medium|high|xhigh|max; alias: --effort)
   --append-system-prompt TEXT Append instructions via ACP session metadata when supported
   --max-fps N              Cap native streaming render rate (5-60, default 25)
   --motion MODE            Motion preference: auto, full, or reduced (alias: reduce)
   -c, --continue           Resume/load the most recent conversation in this workspace
+  -r, --resume ID          Resume/load a specific conversation ID on startup (alias: --conversation)
   --conversation ID        Resume/load a specific conversation ID on startup
   -i, --prompt-interactive Submit an initial prompt automatically once ready (or pass [PROMPT])
   update                   Check for or install the latest release (--check, --force, --version TAG)
@@ -143,6 +144,7 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
       motion: { type: 'string' },
       continue: { type: 'boolean', short: 'c' },
       conversation: { type: 'string' },
+      resume: { type: 'string', short: 'r' },
       'prompt-interactive': { type: 'string', short: 'i' },
       doctor: { type: 'boolean' },
       json: { type: 'boolean' },
@@ -177,8 +179,15 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
   if (values.json && !values.doctor) {
     throw new Error('--json is supported only with --doctor.');
   }
-  if (values.continue && values.conversation) {
-    throw new Error('Choose either --continue or --conversation, not both.');
+  if (values.conversation && values.resume) {
+    throw new Error('Choose either --conversation or -r/--resume, not both.');
+  }
+  const conversationId = values.conversation ?? values.resume;
+  if (conversationId !== undefined && !conversationId.trim()) {
+    throw new Error('--conversation/-r/--resume must not be empty.');
+  }
+  if (values.continue && conversationId) {
+    throw new Error('Choose either --continue or --conversation/--resume, not both.');
   }
   if (positionals.length > 1) {
     throw new Error(`Unexpected extra arguments: ${positionals.slice(1).join(' ')}`);
@@ -217,7 +226,7 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
     ...(maxFps !== undefined ? { maxFps } : {}),
     ...(motion !== undefined ? { motion } : {}),
     continueLast: !!values.continue,
-    conversationId: values.conversation,
+    conversationId: conversationId?.trim(),
     initialPrompt: values['prompt-interactive'] ?? positionals[0],
   };
 }

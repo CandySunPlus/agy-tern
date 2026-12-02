@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseQuotaReport, readOfficialReport } from '../src/reports';
+import { parseHelpSubcommands, parseQuotaReport, readOfficialReport } from '../src/reports';
 
 const fixture = fileURLToPath(new URL('./fixtures/agent.ts', import.meta.url));
 
@@ -69,5 +69,43 @@ describe('official information reports', () => {
       { group: 'Gemini Models', limit: 'Five Hour Limit Remaining', remaining: '82%', reset: '2026-11-21 05:48 WIB' },
       { group: 'Gemini 4 Argon', limit: 'Gemini 4 Argon Weekly Limit', remaining: '100%', reset: '2026-11-28 01:08 WIB' },
     ]);
+  });
+
+  test('detects advertised direct CLI subcommands from agy help and prefers direct usage/changelog execution', async () => {
+    const subs = parseHelpSubcommands([
+      'Usage of agy:',
+      '  --sandbox  Run in sandbox',
+      '',
+      'Available subcommands:',
+      '  acp            Start ACP server',
+      '  changelog      Show changelog',
+      '  usage          Show account usage and quota',
+    ].join('\n'));
+    expect(subs.has('usage')).toBe(true);
+    expect(subs.has('changelog')).toBe(true);
+    expect(subs.has('credits')).toBe(false);
+
+    const dir = await mkdtemp(join(tmpdir(), 'agy-direct-report-'));
+    const script = join(dir, 'agy-direct');
+    await writeFile(script, `#!/usr/bin/env bash
+if [[ "$1" == "help" ]]; then
+  printf 'Available subcommands:\\n  usage          Direct usage\\n  changelog      Direct changelog\\n'
+  exit 0
+fi
+if [[ "$1" == "usage" ]]; then
+  printf 'Gemini Models\\tWeekly\\t91%%\\t2026-12-10T00:00:00Z\\n'
+  exit 0
+fi
+exit 99
+`, 'utf8');
+    await chmod(script, 0o755);
+    try {
+      const usage = await readOfficialReport({ cwd: dir, executable: script }, 'usage');
+      expect(parseQuotaReport(usage)).toEqual([
+        { group: 'Gemini Models', limit: 'Weekly', remaining: '91%', reset: '2026-12-10T00:00:00Z' },
+      ]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

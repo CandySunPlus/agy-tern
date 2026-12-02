@@ -308,20 +308,22 @@ export function parseMcpAddCommand(raw: string): McpAddSpec {
     break;
   }
   const rest = tokens.slice(index);
+  if (rest[0] === '--') rest.shift();
   if (rest.length < 2) {
-    throw new Error('Expected `[--type stdio|http] [--env KEY=VAL] [--header "K: V"] <name> <commandOrUrl> [args...]`.');
+    throw new Error('Expected `[--type stdio|http] [--env KEY=VAL] [--header "K: V"] <name> [--] <commandOrUrl> [args...]`.');
   }
   const name = validateExtensionName('MCP server', rest[0]!);
-  const commandOrUrl = rest[1]!;
-  if (/[\0-\u001f\u007f]/.test(commandOrUrl)) {
-    throw new Error('Invalid control character in MCP target.');
+  const targetStart = rest[1] === '--' ? 2 : 1;
+  const commandOrUrl = rest[targetStart];
+  if (!commandOrUrl || /[\0-\u001f\u007f]/.test(commandOrUrl)) {
+    throw new Error('Invalid control character or missing MCP target.');
   }
   const type = explicitType ?? (/^https?:\/\//i.test(commandOrUrl) ? 'http' : 'stdio');
   return {
     name,
     type,
     commandOrUrl,
-    args: rest.slice(2),
+    args: rest.slice(targetStart + 1),
     ...(env.length ? { env } : {}),
     ...(headers.length ? { headers } : {}),
   };
@@ -464,4 +466,88 @@ export async function startRemoteControl(options: AgentOptions, signal?: AbortSi
 
 export async function stopRemoteControl(options: AgentOptions, signal?: AbortSignal): Promise<string> {
   return runCliSubcommand(options, ['remote-control', 'stop'], signal);
+}
+
+export interface ConversationsListOptions {
+  limit?: number;
+  sort?: 'size' | 'age';
+}
+
+export interface ConversationsCompactOptions {
+  dryRun?: boolean;
+  yes?: boolean;
+  deleteBackups?: boolean;
+  undo?: boolean;
+  ids?: readonly string[];
+}
+
+export interface ConversationsCleanOptions {
+  dryRun?: boolean;
+  yes?: boolean;
+  keepRecent?: number;
+  olderThan?: string;
+  minSize?: string;
+  ids?: readonly string[];
+}
+
+function validateSafeToken(kind: string, value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.startsWith('-') || /[\s\0-\u001f\u007f]/.test(trimmed)) {
+    throw new Error(`Invalid ${kind}: ${value}`);
+  }
+  return trimmed;
+}
+
+/** List saved conversations and disk usage via official `agy conversations list`. */
+export async function listConversationsStorage(
+  options: AgentOptions,
+  opts: ConversationsListOptions = {},
+  signal?: AbortSignal,
+): Promise<string> {
+  const args = ['conversations', 'list'];
+  if (opts.limit !== undefined) {
+    const n = Math.max(0, Math.floor(opts.limit));
+    args.push('--limit', String(n));
+  }
+  if (opts.sort === 'size' || opts.sort === 'age') {
+    args.push('--sort', opts.sort);
+  }
+  return runCliSubcommand(options, args, signal);
+}
+
+/** Shrink idle conversations (or dry-run / manage backups) via official `agy conversations compact`. */
+export async function compactConversations(
+  options: AgentOptions,
+  opts: ConversationsCompactOptions = {},
+  signal?: AbortSignal,
+): Promise<string> {
+  const args = ['conversations', 'compact'];
+  if (opts.dryRun) args.push('--dry-run');
+  if (opts.yes) args.push('--yes');
+  if (opts.deleteBackups) args.push('--delete-backups');
+  if (opts.undo) args.push('--undo');
+  for (const id of opts.ids ?? []) {
+    args.push(validateSafeToken('conversation id', id));
+  }
+  return runCliSubcommand(options, args, signal);
+}
+
+/** Delete old or selected conversations (or dry-run) via official `agy conversations clean`. */
+export async function cleanConversations(
+  options: AgentOptions,
+  opts: ConversationsCleanOptions = {},
+  signal?: AbortSignal,
+): Promise<string> {
+  const args = ['conversations', 'clean'];
+  if (opts.dryRun) args.push('--dry-run');
+  if (opts.yes) args.push('--yes');
+  if (opts.keepRecent !== undefined) {
+    args.push('--keep-recent', String(Math.max(0, Math.floor(opts.keepRecent))));
+  }
+  if (opts.olderThan) args.push('--older-than', validateSafeToken('duration', opts.olderThan));
+  if (opts.minSize) args.push('--min-size', validateSafeToken('size', opts.minSize));
+  for (const id of opts.ids ?? []) {
+    args.push(validateSafeToken('conversation id', id));
+  }
+  return runCliSubcommand(options, args, signal);
 }

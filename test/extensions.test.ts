@@ -4,10 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   addMcpServer,
+  cleanConversations,
+  compactConversations,
   enrichPluginManifest,
   importPlugins,
   installPlugin,
   listAgents,
+  listConversationsStorage,
   listMcpServers,
   listPlugins,
   parseAgentList,
@@ -52,6 +55,10 @@ elif [[ "$1" == "plugin" && ( "$2" == "install" || "$2" == "uninstall" ) ]]; the
   exit 0
 elif [[ "$1" == "agent" ]]; then
   echo "reviewer  Strict code audit agent"
+elif [[ "$1" == "conversations" && "$2" == "list" ]]; then
+  echo "TOTAL: 2 conversations (12.4 MB)"
+elif [[ "$1" == "conversations" && ( "$2" == "compact" || "$2" == "clean" ) ]]; then
+  echo "Matched 1 conversation"
 fi
 `, 'utf8');
   await chmod(script, 0o755);
@@ -202,11 +209,26 @@ describe('official agy extension parsers and runners', () => {
       statusText: 'inactive',
       raw: 'Daemon status: inactive\nInstance name: not assigned yet.',
     });
+    expect(parseMcpAddCommand('github -- npx -y @modelcontextprotocol/server-github --port 3000')).toEqual({
+      name: 'github',
+      type: 'stdio',
+      commandOrUrl: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-github', '--port', '3000'],
+    });
     expect(parseRemoteControlStatus('Daemon status: active (running)\nInstance name: dev-laptop')).toEqual({
       active: true,
       statusText: 'active (running)',
       instanceName: 'dev-laptop',
       raw: 'Daemon status: active (running)\nInstance name: dev-laptop',
     });
+
+    expect(await listConversationsStorage(opts, { limit: 15, sort: 'size' })).toContain('12.4 MB');
+    expect(await compactConversations(opts, { dryRun: true })).toContain('Matched 1 conversation');
+    expect(await cleanConversations(opts, { dryRun: true, olderThan: '30d', keepRecent: 5 })).toContain('Matched 1 conversation');
+    await expect(compactConversations(opts, { ids: ['--bad'] })).rejects.toThrow('Invalid conversation id');
+    const convLog = await Bun.file(logFile).text();
+    expect(convLog).toContain('conversations list --limit 15 --sort size');
+    expect(convLog).toContain('conversations compact --dry-run');
+    expect(convLog).toContain('conversations clean --dry-run --keep-recent 5 --older-than 30d');
   });
 });

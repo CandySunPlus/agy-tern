@@ -63,6 +63,7 @@ const ALIASES: Readonly<Record<string, string>> = {
   upgrade: 'update',
   resume: 'sessions',
   conversation: 'sessions',
+  conversations: 'sessions',
   switch: 'sessions',
   reauth: 'switch-account',
   diff: 'changes',

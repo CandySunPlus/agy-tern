@@ -23,10 +23,12 @@ import { Conversation, type ToolStep, type TranscriptEntry } from './model';
 import { commandCatalog, commandQuery, configLabel, configValues, filterCommands, modelOption, resolveCommand, type Command } from './commands';
 import {
   addMcpServer,
+  compactConversations,
   getRemoteControlStatus,
   importPlugins,
   installPlugin,
   listAgents,
+  listConversationsStorage,
   listMcpServers,
   listPlugins,
   parseMcpAddCommand,
@@ -3138,6 +3140,47 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       onLoadSessions: (append, allWorkspaces) => loadSessions(Boolean(append), false, Boolean(allWorkspaces)),
       onCloseSavedSession: closeSavedSession,
       onRequestSessionPreview: requestSessionPreview,
+      onInspectConversationsStorage: () => {
+        showToast('Checking storage', 'Running agy conversations list...');
+        void listConversationsStorage({ ...options, signal }, { limit: 30, sort: 'size' }).then(output => {
+          if (quitting) return;
+          openInspect(
+            'Conversation storage',
+            { type: 'file', path: 'conversations-storage.txt', content: output || 'No saved conversations reported.' },
+            'agy conversations list --limit 30 --sort size',
+          );
+        }).catch(error => {
+          if (!quitting) showToast('Storage check failed', error instanceof Error ? error.message : String(error));
+        });
+      },
+      onCompactConversations: () => {
+        showToast('Checking compactable conversations', 'Running dry-run preview...');
+        void compactConversations({ ...options, signal }, { dryRun: true }).then(preview => {
+          if (quitting) return;
+          const summary = preview.trim() || 'No idle conversations matched compaction.';
+          openPanel({
+            kind: 'confirm',
+            title: 'Compact idle conversations?',
+            detail: summary.length > 420 ? `${summary.slice(0, 417)}...` : summary,
+            actionLabel: 'Compact now',
+            returnTo: { kind: 'sessions' },
+            onConfirm: () => {
+              panel = { kind: 'sessions' };
+              render();
+              void compactConversations({ ...options, signal }, { yes: true }).then(result => {
+                if (quitting) return;
+                const firstLine = result.split(/\r?\n/).find(l => l.trim())?.trim() || 'Compaction finished';
+                showToast('Conversations compacted', firstLine);
+                loadSessions(false, true, false);
+              }).catch(error => {
+                if (!quitting) showToast('Compaction failed', error instanceof Error ? error.message : String(error));
+              });
+            },
+          });
+        }).catch(error => {
+          if (!quitting) showToast('Compaction preview failed', error instanceof Error ? error.message : String(error));
+        });
+      },
       onLoadExtensions: loadExtensions,
       onToggleMcp: toggleMcp,
       onRemoveMcp: runRemoveMcp,

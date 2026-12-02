@@ -207,6 +207,8 @@ export interface PanelRenderContext {
   onLoadSessions(append?: boolean, allWorkspaces?: boolean): void;
   onCloseSavedSession(id: string): void;
   onRequestSessionPreview(id: string): void;
+  onInspectConversationsStorage?(): void;
+  onCompactConversations?(): void;
   onLoadExtensions(kind: 'mcp' | 'plugins' | 'agents'): void;
   onToggleMcp(name: string, enable: boolean): void;
   onRemoveMcp(name: string): void;
@@ -539,6 +541,8 @@ function renderSessionsPicker(ctx: PanelRenderContext): JSX.Element {
         disabled: (cannotSwitch || !highlighted || highlighted.sessionId === ctx.activeSessionId) ? (true as const) : undefined }] : []),
       ...(ctx.agent?.capabilities.closeSession ? [{ id: 'closeSession', label: 'Close session',
         disabled: (cannotSwitch || !highlighted || highlighted.sessionId === ctx.activeSessionId) ? (true as const) : undefined }] : []),
+      ...(ctx.onInspectConversationsStorage ? [{ id: 'storage', label: 'Storage', disabled: cannotSwitch ? (true as const) : undefined }] : []),
+      ...(ctx.onCompactConversations ? [{ id: 'compact', label: 'Compact', disabled: cannotSwitch ? (true as const) : undefined }] : []),
       { id: 'close', label: 'Close', keys: ['esc'] },
       { id: 'open', label: 'Open', primary: true, keys: ['enter'],
         disabled: (cannotSwitch || !highlighted || (highlighted.sessionId !== ctx.activeSessionId && !ctx.agent?.capabilities.loadSession)) ? (true as const) : undefined },
@@ -561,6 +565,12 @@ function renderSessionsPicker(ctx: PanelRenderContext): JSX.Element {
       },
       closeSession: () => {
         if (highlighted && !cannotSwitch && highlighted.sessionId !== ctx.activeSessionId) ctx.onCloseSavedSession(highlighted.sessionId);
+      },
+      storage: () => {
+        if (!cannotSwitch) ctx.onInspectConversationsStorage?.();
+      },
+      compact: () => {
+        if (!cannotSwitch) ctx.onCompactConversations?.();
       },
       open: () => {
         if (highlighted && !cannotSwitch) ctx.onOpenConversation(highlighted.sessionId, 'load');

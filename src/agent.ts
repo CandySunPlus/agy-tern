@@ -25,6 +25,7 @@ import {
   type SetSessionConfigOptionRequest,
 } from '@agentclientprotocol/sdk';
 import type { AccountTier, AgentAuthentication, AgentEvents, AgentMetadata, AgentOptions, AgentSession, ElicitationPrompt, ImageAttachment, ListSessionsOptions, ResourceAttachment } from './contracts';
+import pkg from '../package.json';
 
 const STARTUP_TIMEOUT_MS = 30_000;
 const CANCEL_WRITE_TIMEOUT_MS = 1_000;
@@ -45,6 +46,12 @@ function asError(cause: unknown): Error {
 function explainError(cause: unknown, stderr = ''): Error {
   const error = asError(cause);
   if (error.message.includes(AUTH_HELP)) return error;
+  if (error instanceof RequestError && error.code === -32002) {
+    return new Error(
+      `This conversation cannot be loaded over ACP (${error.message}). Conversations created in the Antigravity desktop app or deleted sessions cannot be resumed here; choose a CLI conversation or start /new.`,
+      { cause: error },
+    );
+  }
   if (
     (error instanceof RequestError && error.code === -32000) ||
     /auth(?:entication)?|not (?:logged|signed) in|log[ -]?in|unauthori[sz]ed|invalid_grant|expired.*token/i.test(
@@ -513,7 +520,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
     events.connectionStage?.('initializing');
     const initialized = await connection.agent.request(methods.agent.initialize, {
       protocolVersion: PROTOCOL_VERSION,
-      clientInfo: { name: 'agy-tern', version: '0.1.0' },
+      clientInfo: { name: 'agy-tern', version: pkg.version },
       clientCapabilities: {
         auth: { terminal: true },
         elicitation: { form: {}, url: {} },
