@@ -2,6 +2,7 @@ import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import type { Draft } from './draft';
 import type { LoadedImageAttachment } from './files';
 import type { TurnCheckpoint } from './checkpoints';
+import type { TurnTelemetrySample } from './turn-telemetry';
 import { Conversation, type TranscriptEntry } from './model';
 
 export const DEFAULT_HISTORY_VISIBLE = 30;
@@ -26,6 +27,7 @@ export interface SessionUiState {
   historyIndex: number | undefined;
   historyStash: Draft | undefined;
   attachedFiles: string[];
+  pinnedFiles: string[];
   attachedDirs: string[];
   attachedImages: LoadedImageAttachment[];
   queuedPrompts: QueuedPrompt[];
@@ -40,6 +42,7 @@ export interface SessionUiState {
   previewedMedia: Set<string>;
   pinnedTurnIds: Set<string>;
   checkpoints: TurnCheckpoint[];
+  telemetry: TurnTelemetrySample[];
 }
 
 export function createSessionUiState(sessionId: string, initialDraft?: Draft): SessionUiState {
@@ -50,6 +53,7 @@ export function createSessionUiState(sessionId: string, initialDraft?: Draft): S
     historyIndex: undefined,
     historyStash: undefined,
     attachedFiles: [],
+    pinnedFiles: [],
     attachedDirs: [],
     attachedImages: [],
     queuedPrompts: [],
@@ -64,6 +68,7 @@ export function createSessionUiState(sessionId: string, initialDraft?: Draft): S
     previewedMedia: new Set<string>(),
     pinnedTurnIds: new Set<string>(),
     checkpoints: [],
+    telemetry: [],
   };
 }
 

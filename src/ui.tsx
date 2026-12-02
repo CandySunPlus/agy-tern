@@ -75,6 +75,10 @@ import {
   type TurnCheckpoint,
 } from './checkpoints';
 import {
+  appendTurnTelemetry,
+  mergePinnedAndAttachedFiles,
+} from './turn-telemetry';
+import {
   DEFAULT_MODEL_ID,
   DEFAULT_PREFS,
   DEFAULT_THINKING_ID,
@@ -393,6 +397,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   let worktreesList: GitWorktreeEntry[] = [];
   let worktreesLoading = false;
   const checkpointDiffCache = new Map<string, { status: 'loading' | 'ready'; summary?: CheckpointDiffSummary; error?: string }>();
+  const inlineQuestionAnswers = new Map<string, Record<string, string | readonly string[]>>();
   const loadedPrefs = prefsStore.loadSync();
   let userPrefs: UserPrefs = {
     ...loadedPrefs,
@@ -2022,6 +2027,63 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     });
   }
 
+  function togglePinFile(rawPath: string): void {
+    const cleaned = rawPath.trim().replace(/^@/, '');
+    if (!cleaned) return;
+    const abs = resolve(options.cwd, cleaned);
+    const label = formatPathLabel(abs, options.cwd);
+    const st = stateManager.getActive();
+    const existingIdx = st.pinnedFiles.indexOf(label);
+    if (existingIdx >= 0) {
+      st.pinnedFiles.splice(existingIdx, 1);
+      showToast('Unpinned file', label);
+      render();
+      return;
+    }
+    if (!existsSync(abs)) {
+      showToast('File not found', cleaned);
+      return;
+    }
+    st.pinnedFiles.push(label);
+    showToast('Pinned sticky file', `${label} stays attached across turns`);
+    render();
+  }
+
+  function updateInlineQuestionAnswer(entryId: string, questionId: string, value: string | readonly string[]): void {
+    const existing = inlineQuestionAnswers.get(entryId) ?? {};
+    inlineQuestionAnswers.set(entryId, { ...existing, [questionId]: value });
+    render();
+  }
+
+  function submitInlineQuestions(
+    entryId: string,
+    fields: readonly QuestionField[],
+    answers: Readonly<Record<string, string | readonly string[]>>,
+  ): void {
+    const state = createFollowUpSessionState('Follow-up answers', '', fields);
+    for (const field of fields) {
+      const val = answers[field.name];
+      if (val === undefined) continue;
+      state.answers[field.name] = Array.isArray(val) ? [...val] : (val as string);
+    }
+    const items = formatFollowUpAnswerItems(state);
+    const reply = formatFollowUpPromptReply(state);
+    if (!reply.trim()) {
+      showToast('Select at least one answer before sending');
+      return;
+    }
+    inlineQuestionAnswers.delete(entryId);
+    if (!busy && agent && !disconnected) {
+      stateManager.getConversation().recordFollowUpResponse('Follow-up answers', items, reply);
+      submitPrompt(reply);
+    } else {
+      stateManager.getActive().draft = { text: reply, cursor: reply.length };
+      render();
+      surface?.focus(DOCK_DRAFT_ID);
+      showToast('Answers loaded into composer');
+    }
+  }
+
   function setWorkspaceEntries(entries: WorkspaceEntry[]): void {
     workspaceEntries = entries;
     workspaceEntriesVersion++;
@@ -2777,6 +2839,23 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           openPanel({ kind: 'rewind' });
           return;
         }
+        case 'pin-file': {
+          const target = args.trim();
+          const st = stateManager.getActive();
+          if (!target) {
+            if (st.pinnedFiles.length) openPanel({ kind: 'context' });
+            else showToast('No sticky pinned files', 'Usage: /pin-file <path> (stays attached across turns)');
+            return;
+          }
+          if (target.toLowerCase() === 'clear') {
+            st.pinnedFiles = [];
+            showToast('Cleared all sticky pinned files');
+            render();
+            return;
+          }
+          togglePinFile(target);
+          return;
+        }
         case 'mic': {
           closePanel();
           toggleMicServe(args);
@@ -2901,6 +2980,25 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       activeConv.notice(error instanceof Error ? error.message : String(error), true, true);
     }).finally(() => {
       const elapsed = turnStartedAt ? Date.now() - turnStartedAt : 0;
+      const firstTokenMs = turnStartedAt && turnFirstChunkAt ? Math.max(0, turnFirstChunkAt - turnStartedAt) : undefined;
+      const streamedChars = turnStreamChars;
+      const charsPerSec = turnFirstChunkAt && streamedChars > 0
+        ? Math.round((streamedChars / Math.max(250, Date.now() - turnFirstChunkAt)) * 1000)
+        : undefined;
+      const ctxPct = formatContextUsage(metadata.usage)?.percent;
+      if (elapsed > 0) {
+        const turnCount = activeConv.entries.filter(e => e.type === 'message' && e.role === 'user').length;
+        const activeSt = stateManager.getActive();
+        activeSt.telemetry = appendTurnTelemetry(activeSt.telemetry, {
+          turnNumber: turnCount,
+          durationMs: elapsed,
+          ...(firstTokenMs !== undefined ? { firstTokenMs } : {}),
+          streamChars: streamedChars,
+          ...(charsPerSec !== undefined ? { charsPerSec } : {}),
+          ...(ctxPct !== undefined ? { contextPercent: ctxPct } : {}),
+          completedAt: Date.now(),
+        });
+      }
       activeConv.finishTurn(Date.now(), !completedNormally);
       if (activeConv === stateManager.getConversation()) {
         void persistActiveTranscript();
@@ -3029,7 +3127,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         }
       }).catch(() => {});
     }
-    const filesToSend = [...st.attachedFiles];
+    const filesToSend = mergePinnedAndAttachedFiles(st.pinnedFiles, st.attachedFiles);
     const dirsToSend = [...st.attachedDirs];
     const imagesToSend = [...st.attachedImages];
     stateManager.clearPendingDraftInputs();
@@ -3672,14 +3770,14 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       },
       draftBudget: computeDraftContextBudget({
         draftText: st.draft.text,
-        attachedFiles: st.attachedFiles,
+        attachedFiles: mergePinnedAndAttachedFiles(st.pinnedFiles, st.attachedFiles),
         attachedDirs: st.attachedDirs,
         attachedImages: st.attachedImages,
         fileSizes: attachmentSizes.snapshot,
         usage: metadata.usage,
       }),
       attachedCounts: {
-        files: st.attachedFiles.length,
+        files: mergePinnedAndAttachedFiles(st.pinnedFiles, st.attachedFiles).length,
         dirs: st.attachedDirs.length,
         images: st.attachedImages.length,
       },
@@ -3707,6 +3805,9 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         recordTurnCheckpoint(nextTurn, 'Manual snapshot', true);
       },
       onRestoreCheckpoint: confirmRestoreCheckpoint,
+      pinnedFiles: st.pinnedFiles,
+      onTogglePinFile: togglePinFile,
+      turnTelemetry: st.telemetry,
     });
   }
 
@@ -3734,12 +3835,13 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const draftCommand = st.draft.text.trimStart().startsWith('/')
       ? resolveCommand(st.draft.text, availableCommands())
       : undefined;
-    const hasAttachments = st.attachedFiles.length > 0 || st.attachedDirs.length > 0 || st.attachedImages.length > 0;
-    if (st.attachedFiles.length) attachmentSizes.warm(options.cwd, st.attachedFiles);
+    const effectiveAttachedFiles = mergePinnedAndAttachedFiles(st.pinnedFiles, st.attachedFiles);
+    const hasAttachments = effectiveAttachedFiles.length > 0 || st.attachedDirs.length > 0 || st.attachedImages.length > 0;
+    if (effectiveAttachedFiles.length) attachmentSizes.warm(options.cwd, effectiveAttachedFiles);
     const draftBudget = hasAttachments
       ? computeDraftContextBudget({
         draftText: st.draft.text,
-        attachedFiles: st.attachedFiles,
+        attachedFiles: effectiveAttachedFiles,
         attachedDirs: st.attachedDirs,
         attachedImages: st.attachedImages,
         fileSizes: attachmentSizes.snapshot,
@@ -3923,6 +4025,9 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       onHandoffOfficialAgy: handoffToOfficialAgy,
       onOpenExternalUrl: openUrlExternally,
       onOpenDocReview: openDocReview,
+      inlineQuestionAnswers,
+      onUpdateInlineQuestion: updateInlineQuestionAnswer,
+      onSubmitInlineQuestions: submitInlineQuestions,
     };
 
     const allEntries = conv.entries;
@@ -3959,7 +4064,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       const entryAgentStatus = entry.type === 'message' && entry.role === 'agent' ? agentStatus : '';
       const entryRecent = entry.type === 'tool' ? (recent ? 1 : 0) : 0;
       const entryPinned = entry.type === 'message' && entry.role === 'user' && st.pinnedTurnIds.has(entry.id) ? 1 : 0;
-      const sig = `${conv.revisionOf(entry)}|${continued ? 1 : 0}|${streaming ? 1 : 0}|${entryRecent}|${turnNumber ?? ''}|${entryPinned}|${settled ? 1 : 0}|${foldKey}|${errorKey}|${entryAgentStatus}|${antigravityLogoBlob ? 1 : 0}|${userPrefs.diffMode}|${userPrefs.toolDisplay}|${Number(userPrefs.thoughtExpanded)}|${userPrefs.transcriptDensity}|${Number(userPrefs.showTimestamps)}|${layout.proseMaxW}|${pathPresenceCache.version}`;
+      const inlineQKey = entry.type === 'message' && entry.role === 'agent'
+        ? JSON.stringify(inlineQuestionAnswers.get(entry.id) ?? '')
+        : '';
+      const sig = `${conv.revisionOf(entry)}|${continued ? 1 : 0}|${streaming ? 1 : 0}|${entryRecent}|${turnNumber ?? ''}|${entryPinned}|${settled ? 1 : 0}|${foldKey}|${errorKey}|${entryAgentStatus}|${antigravityLogoBlob ? 1 : 0}|${userPrefs.diffMode}|${userPrefs.toolDisplay}|${Number(userPrefs.thoughtExpanded)}|${userPrefs.transcriptDensity}|${Number(userPrefs.showTimestamps)}|${layout.proseMaxW}|${pathPresenceCache.version}|${inlineQKey}`;
       const record = rc.renderEntryMemoized(entry, { sig, settled }, () => (
         <Entry key={entry.id} entry={entry} continued={continued} streaming={streaming} recent={recent} turnNumber={turnNumber}
           callbacks={entryNow === renderNow ? entryCallbacks : { ...entryCallbacks, now: entryNow }} />
@@ -4156,6 +4264,18 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
               </button>
             </row>}
             {hasAttachments && <row key="attachments" role="omp.composer.chips" gap="xs" wrap>
+              {st.pinnedFiles.map(file => <attachment key={`pin:${file}`} variant="chip" ext="PIN"
+                name={basename(file)} path={file} meta={`${file} · pinned sticky`}
+                actions={[{ act: 'preview', icon: 'expand', title: 'Inspect pinned file' }]}
+                removable
+                onAction={{
+                  preview: () => {
+                    void readWorkspaceTextPreview(options.cwd, file).then(pv => {
+                      if (!quitting) openInspect(basename(file), { type: 'file', path: pv.path, content: pv.text, truncated: pv.truncated }, file);
+                    }).catch(() => {});
+                  },
+                  remove: () => togglePinFile(file),
+                }} />)}
               {st.attachedImages.map(image => <attachment key={`img:${image.path}`} variant="tile"
                 name={basename(image.path)} mime={image.mimeType} size={image.size} path={image.path}
                 blob={blobForImage(`att:${image.path}`, image.data, image.mimeType)}

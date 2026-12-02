@@ -21,6 +21,7 @@ import { isAllowedWebPreviewUrl } from './output-parser';
 import { isMarkdownFilePath, type DocReviewState } from './doc-review';
 import type { GitWorktreeEntry } from './worktrees';
 import type { CheckpointDiffSummary, TurnCheckpoint } from './checkpoints';
+import { summarizeTurnTelemetry, type TurnTelemetrySample } from './turn-telemetry';
 import { TernDoc, TernWeb } from './tern-elements';
 import {
   DEFAULT_MODEL_ID,
@@ -304,6 +305,9 @@ export interface PanelRenderContext {
   onLoadCheckpointDiff?(checkpoint: TurnCheckpoint): void;
   onCaptureManualCheckpoint?(): void;
   onRestoreCheckpoint?(checkpoint: TurnCheckpoint): void;
+  pinnedFiles?: readonly string[];
+  onTogglePinFile?(path: string): void;
+  turnTelemetry?: readonly TurnTelemetrySample[];
 }
 
 function renderPrefsPanel(ctx: PanelRenderContext): JSX.Element {
@@ -1100,6 +1104,10 @@ function renderInspectOverlay(ctx: PanelRenderContext, p: Extract<Panel, { kind:
         {copyText !== undefined && <button size="sm" icon="copy" onClick={() => ctx.onCopy(copyText)}>{isWeb ? 'Copy URL' : 'Copy'}</button>}
         {attachablePath && !isMedia && (ctx.pathExists ?? cachedPathExists)(resolve(ctx.options.cwd, attachablePath.replace(/\/+$/, ''))) && <>
           {!isDir && <button size="sm" icon="split" onClick={() => ctx.onOpenSplit(attachablePath)}>Tern split</button>}
+          {!isDir && ctx.onTogglePinFile && <button size="sm" variant="quiet" icon="compass"
+            onClick={() => ctx.onTogglePinFile?.(attachablePath)}>
+            {ctx.pinnedFiles?.includes(attachablePath) ? 'Unpin' : 'Pin sticky'}
+          </button>}
           <button size="sm" variant="primary" onClick={() => {
             ctx.onClosePanel();
             ctx.onAttachFile(attachablePath);
@@ -2304,6 +2312,39 @@ function renderContextOverlay(ctx: PanelRenderContext): JSX.Element {
               v: `~${formatCompactTokens(entry.estimatedTokens)} tokens${entry.capped ? ' (capped)' : ''}`,
             }))} />
         </section>}
+        {ctx.pinnedFiles && ctx.pinnedFiles.length > 0 && <section head={`Sticky Pinned Files (${ctx.pinnedFiles.length})`}>
+          <col gap="xs">
+            <text><span s="muted">Pinned files stay attached automatically on every turn until unpinned (`/pin-file`).</span></text>
+            <row gap="xs" wrap>
+              {ctx.pinnedFiles.map(file => <attachment key={`ctx-pin:${file}`} variant="chip"
+                name={basename(file)} path={file} meta="Pinned sticky" removable
+                onAction={{ remove: () => ctx.onTogglePinFile?.(file) }} />)}
+            </row>
+          </col>
+        </section>}
+        {(() => {
+          const telemetry = summarizeTurnTelemetry(ctx.turnTelemetry ?? []);
+          if (!telemetry) return null;
+          return <section head="Turn Latency & Context Telemetry">
+            <col gap="sm">
+              <stats items={[
+                { label: 'Recorded turns', value: String(telemetry.count), tone: 'info' },
+                { label: 'Avg turn latency', value: `${telemetry.avgDurationSec}s`, sub: `Peak ${telemetry.maxDurationSec}s`, tone: 'accent' },
+                ...(telemetry.avgCharsPerSec !== undefined ? [{ label: 'Avg throughput', value: `${telemetry.avgCharsPerSec} ch/s`, tone: 'success' as const }] : []),
+                ...(telemetry.avgFirstTokenSec !== undefined ? [{ label: 'Avg TTFT', value: `${telemetry.avgFirstTokenSec}s`, tone: 'muted' as const }] : []),
+              ]} />
+              <chart key="turn-latency-chart" kind="bars" size="sm" token="accent" unit="s"
+                series={telemetry.durationSeries}
+                labels={telemetry.labels}
+                summary={`Turn duration across ${telemetry.count} turn(s) (avg ${telemetry.avgDurationSec}s)`} />
+              {telemetry.contextSeries.length >= 2 && <chart key="context-growth-chart" kind="line" size="sm" token="info" unit="%"
+                min={0} max={100}
+                series={telemetry.contextSeries}
+                labels={telemetry.labels.slice(-telemetry.contextSeries.length)}
+                summary={`Context window utilization (${telemetry.contextSeries[0]}% to ${telemetry.contextSeries[telemetry.contextSeries.length - 1]}%)`} />}
+            </col>
+          </section>;
+        })()}
       </col>
     </scroll>
   </overlay>;
