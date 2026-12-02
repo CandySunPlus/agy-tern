@@ -15,6 +15,12 @@ import {
 } from './follow-up';
 import { parseSubagentToolStep } from './subagents';
 import {
+  extractLocalhostUrls,
+  hasAnsiEscape,
+  parseStacktrace,
+  parseStructuredJson,
+} from './output-parser';
+import {
   buildTaskDetailText,
   buildUnifiedDiffHunks,
   clipDiffHunks,
@@ -117,7 +123,8 @@ export type InspectTarget =
   | { type: 'image-blob'; blob: string; mimeType: string; name?: string }
   | { type: 'diff'; path: string; hunks: DiffHunk[]; newFileText?: string }
   | { type: 'file'; path: string; content: string; truncated?: boolean }
-  | { type: 'dir'; preview: DirectoryPreview };
+  | { type: 'dir'; preview: DirectoryPreview }
+  | { type: 'web'; url: string };
 
 function InlineMediaPreview({
   caption,
@@ -147,12 +154,99 @@ function InlineMediaPreview({
   </col>;
 }
 
-export function ToolOutput({ rawOutput }: { rawOutput: unknown }): JSX.Element {
+export function ToolOutput({
+  rawOutput,
+  cwd,
+  running,
+  supportedKinds,
+  onOpenSplit,
+  onInspectFile,
+  onFixError,
+}: {
+  rawOutput: unknown;
+  cwd?: string;
+  running?: boolean;
+  supportedKinds?: ReadonlySet<string>;
+  onOpenSplit?: (path: string, line?: number) => void;
+  onInspectFile?: (path: string, line?: number) => void;
+  onFixError?: (prompt: string) => void;
+}): JSX.Element {
+  const effectiveCwd = cwd ?? process.cwd();
+  const canStacktrace = !supportedKinds || supportedKinds.size === 0 || supportedKinds.has('stacktrace');
+  const canJson = !supportedKinds || supportedKinds.size === 0 || supportedKinds.has('json');
+  const canAnsi = !supportedKinds || supportedKinds.size === 0 || supportedKinds.has('ansi');
+
+  const openFrameLocation = (file: string | undefined, line: number | undefined): void => {
+    if (!file) return;
+    const abs = isAbsolute(file) ? file : resolve(effectiveCwd, file);
+    if (onOpenSplit) onOpenSplit(abs, line);
+    else if (onInspectFile) onInspectFile(abs, line);
+  };
+
+  const renderSmartText = (text: string, keyPrefix: string): { element: JSX.Element; truncated: boolean } => {
+    if (canStacktrace) {
+      const parsed = parseStacktrace(text, effectiveCwd);
+      if (parsed && parsed.frames.length > 0) {
+        const topApp = parsed.frames.find(f => f.app && f.file) ?? parsed.frames.find(f => f.file);
+        const errorLabel = [parsed.error.type, parsed.error.message].filter(Boolean).join(': ');
+        const fixPrompt = topApp?.file
+          ? `Fix this error in ${topApp.file}${topApp.line ? `:${topApp.line}` : ''}:\n\n${errorLabel || text.slice(0, 800)}`
+          : `Fix this error:\n\n${errorLabel || text.slice(0, 800)}`;
+        return {
+          truncated: false,
+          element: <col key={`${keyPrefix}-st`} gap="xs">
+            <stacktrace
+              error={parsed.error}
+              frames={parsed.frames}
+              lang={parsed.lang}
+              variant="frames"
+              onActivate={event => {
+                const idx = Number(event.item);
+                const frame = Number.isInteger(idx) ? parsed.frames[idx] : undefined;
+                if (frame?.file) openFrameLocation(frame.file, frame.line);
+              }}
+            />
+            {(onFixError || (topApp?.file && (onOpenSplit || onInspectFile))) && <row gap="xs" wrap>
+              {topApp?.file && (onOpenSplit || onInspectFile) && <button size="sm" variant="quiet" icon="split"
+                onClick={() => openFrameLocation(topApp.file, topApp.line)}>
+                {`Open ${topApp.file}${topApp.line ? `:${topApp.line}` : ''}`}
+              </button>}
+              {onFixError && <button size="sm" variant="default" icon="bolt"
+                onClick={() => onFixError(fixPrompt)}>
+                Fix this error
+              </button>}
+            </row>}
+          </col>,
+        };
+      }
+    }
+    if (canJson) {
+      const parsedJson = parseStructuredJson(text);
+      if (parsedJson) {
+        return {
+          truncated: false,
+          element: <json key={`${keyPrefix}-json`} value={parsedJson.value} open={1} />,
+        };
+      }
+    }
+    const clipped = clipInlinePreview(text);
+    if (canAnsi && hasAnsiEscape(clipped.text)) {
+      return {
+        truncated: clipped.truncated,
+        element: <ansi key={`${keyPrefix}-ansi`} text={clipped.text} preview={{ lines: 12 }} follow={running} />,
+      };
+    }
+    return {
+      truncated: clipped.truncated,
+      element: <code key={`${keyPrefix}-code`} wrap>{clipped.text}</code>,
+    };
+  };
+
   if (typeof rawOutput === 'string') {
-    const clipped = clipInlinePreview(rawOutput);
+    const rendered = renderSmartText(rawOutput, 'str');
     return <col gap="xs">
-      <code wrap>{clipped.text}</code>
-      {clipped.truncated && <text><span s="muted">Output truncated in card · click Copy output for full text</span></text>}
+      {rendered.element}
+      {rendered.truncated && <text><span s="muted">Output truncated in card · click Copy output for full text</span></text>}
     </col>;
   }
   if (typeof rawOutput === 'object' && rawOutput !== null && !Array.isArray(rawOutput)) {
@@ -160,12 +254,20 @@ export function ToolOutput({ rawOutput }: { rawOutput: unknown }): JSX.Element {
     const stdout = typeof record.stdout === 'string' ? record.stdout : undefined;
     const stderr = typeof record.stderr === 'string' ? record.stderr : undefined;
     if (stdout !== undefined || stderr !== undefined) {
-      const outClip = stdout ? clipInlinePreview(stdout) : undefined;
-      const errClip = stderr ? clipInlinePreview(stderr) : undefined;
+      const outRendered = stdout ? renderSmartText(stdout, 'out') : undefined;
+      const errRendered = stderr ? renderSmartText(stderr, 'err') : undefined;
       return <col gap="xs">
-        {outClip && <code wrap>{outClip.text}</code>}
-        {errClip && <code wrap>{errClip.text}</code>}
-        {(outClip?.truncated || errClip?.truncated) && <text><span s="muted">Output truncated in card · click Copy output for full text</span></text>}
+        {outRendered?.element}
+        {errRendered?.element}
+        {(outRendered?.truncated || errRendered?.truncated) && <text><span s="muted">Output truncated in card · click Copy output for full text</span></text>}
+      </col>;
+    }
+  }
+  if (canJson) {
+    const parsedJson = parseStructuredJson(rawOutput);
+    if (parsedJson) {
+      return <col gap="xs">
+        <json value={parsedJson.value} open={1} />
       </col>;
     }
   }
@@ -248,7 +350,7 @@ function buildToolHeaderActions(opts: {
   return actions;
 }
 
-export function ToolBody({ call, step, cwd, showRawInput, fullCommand, runnableCommand, diffMode, targetInfo, targetExists, summaryTitle, summaryTarget, pathExists, getBlob, onInspect, onInspectFile, onOpenSplit, onRunCommand, onAttachPath, onCopy }: {
+export function ToolBody({ call, step, cwd, showRawInput, fullCommand, runnableCommand, diffMode, running, supportedKinds, targetInfo, targetExists, summaryTitle, summaryTarget, pathExists, getBlob, onInspect, onInspectFile, onOpenSplit, onRunCommand, onAttachPath, onCopy, onFixError }: {
   call: ToolCallUpdate;
   step?: ToolStep;
   cwd: string;
@@ -256,6 +358,8 @@ export function ToolBody({ call, step, cwd, showRawInput, fullCommand, runnableC
   fullCommand?: string;
   runnableCommand?: string;
   diffMode: DiffMode;
+  running?: boolean;
+  supportedKinds?: ReadonlySet<string>;
   targetInfo?: ParsedTargetPath;
   targetExists?: boolean;
   summaryTitle?: string;
@@ -268,10 +372,12 @@ export function ToolBody({ call, step, cwd, showRawInput, fullCommand, runnableC
   onRunCommand?(command: string): void;
   onAttachPath?(path: string): void;
   onCopy?(text: string): void;
+  onFixError?(prompt: string): void;
 }): JSX.Element {
   const checkPathExists = pathExists ?? cachedPathExists;
   const imagePaths = extractToolImagePaths(call, cwd).filter(checkPathExists);
   const copyableOutput = extractToolOutputText(call.rawOutput);
+  const localPreviewUrls = copyableOutput ? extractLocalhostUrls(copyableOutput) : [];
   const commandClip = !showRawInput && fullCommand ? clipInlinePreview(fullCommand, 6, 450) : undefined;
   const splitCmd = fullCommand || runnableCommand;
   const rawInputClip = showRawInput && call.rawInput !== undefined
@@ -420,8 +526,13 @@ export function ToolBody({ call, step, cwd, showRawInput, fullCommand, runnableC
         onOpen={onInspect ? () => onInspect(basename(label), { type: 'image-path', path: imgPath }, label) : undefined} />;
     })}
     {call.rawOutput !== undefined && call.rawOutput !== null && call.rawOutput !== '' && <col key="output" gap="xs">
-      <ToolOutput rawOutput={call.rawOutput} />
-      {(onCopy || onInspect) && copyableOutput && <row gap="xs" wrap>
+      <ToolOutput rawOutput={call.rawOutput} cwd={cwd} running={running} supportedKinds={supportedKinds}
+        onOpenSplit={onOpenSplit} onInspectFile={onInspectFile} onFixError={onFixError} />
+      {(onCopy || onInspect || localPreviewUrls.length > 0) && copyableOutput && <row gap="xs" wrap>
+        {onInspect && localPreviewUrls.map((url, idx) => <button key={`web-${idx}`} size="sm" variant="default" icon="link"
+          onClick={() => onInspect(`Preview ${url}`, { type: 'web', url }, 'Embedded Tern web preview')}>
+          {`Preview ${url}`}
+        </button>)}
         {onInspect && <button size="sm" variant="quiet" icon="expand"
           onClick={() => onInspect(detailTitle, { type: 'file', path: 'task.log', content: copyableOutput }, summaryTarget)}>
           Inspect output
@@ -465,6 +576,7 @@ export interface EntryCallbacks {
   agentStatus: Tone;
   agentAvatarBlob?: string;
   prefs: UserPrefs;
+  supportedKinds?: ReadonlySet<string>;
   proseMaxW?: `${number}ch`;
   thoughtFoldOverrides: Map<string, boolean>;
   toolFoldOverrides: Map<string, boolean>;
@@ -524,6 +636,9 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
         : [];
       const actionableUrls = entry.role === 'agent' && !streaming && entry.text
         ? extractActionableUrls(entry.text)
+        : [];
+      const localhostUrls = entry.role === 'agent' && !streaming && displayText
+        ? extractLocalhostUrls(displayText)
         : [];
       const mdFollowUpQuestions = entry.role === 'agent' && !streaming && displayText && callbacks.onOpenFollowUp
         ? extractMarkdownFollowUpQuestions(displayText)
@@ -628,7 +743,16 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
             </card>;
           })}
         </col>}
-        {actionableUrls.length > 0 && <row key="oauth-links" gap="xs" wrap>
+        {(actionableUrls.length > 0 || localhostUrls.length > 0) && <row key="oauth-links" gap="xs" wrap>
+          {localhostUrls.map((url, idx) => <row key={`local-web-${idx}`} gap="xs" align="center">
+            <button size="sm" variant="default" icon="link"
+              onClick={() => callbacks.onInspect(`Preview ${url}`, { type: 'web', url }, 'Embedded Tern web preview')}>
+              {`Preview ${url}`}
+            </button>
+            <button size="sm" variant="quiet" icon="copy" onClick={() => callbacks.onCopy(url)}>
+              Copy URL
+            </button>
+          </row>)}
           {actionableUrls.map((link, idx) => <row key={`url-${idx}`} gap="xs" align="center">
             {callbacks.onOpenExternalUrl && <button size="sm" variant="default" icon="link"
               onClick={() => callbacks.onOpenExternalUrl?.(link.url)}>
@@ -721,11 +845,12 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
           onToggle={event => callbacks.onToggleTool(entry.id, event.collapsed ?? !collapsed)}>
           {!collapsed
             ? <ToolBody call={entry.call} step={entry} cwd={callbacks.cwd} showRawInput={summary.showRawInput}
-              fullCommand={summary.fullCommand} diffMode={callbacks.prefs.diffMode}
+              fullCommand={summary.fullCommand} diffMode={callbacks.prefs.diffMode} running={running}
+              supportedKinds={callbacks.supportedKinds}
               summaryTitle={subagent.name} pathExists={checkPathExists} getBlob={callbacks.getBlob}
               onInspect={callbacks.onInspect} onInspectFile={callbacks.onInspectFile}
               onOpenSplit={callbacks.onOpenSplit} onRunCommand={callbacks.onRunCommand}
-              onAttachPath={callbacks.onAttachPath} onCopy={callbacks.onCopy} />
+              onAttachPath={callbacks.onAttachPath} onCopy={callbacks.onCopy} onFixError={callbacks.onResend} />
             : <spacer key="lazy" size="none" />}
         </agent>;
       }
@@ -813,11 +938,12 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
         }}>
         {!collapsed ? <ToolBody call={entry.call} step={entry} cwd={callbacks.cwd} showRawInput={summary.showRawInput}
           fullCommand={summary.fullCommand} runnableCommand={summary.targetKind === 'command' ? summary.target : undefined}
-          diffMode={callbacks.prefs.diffMode}
+          diffMode={callbacks.prefs.diffMode} running={running} supportedKinds={callbacks.supportedKinds}
           targetInfo={targetInfo} targetExists={targetExists} summaryTitle={summary.title} summaryTarget={summary.target}
           pathExists={checkPathExists} getBlob={callbacks.getBlob} onInspect={callbacks.onInspect}
           onInspectFile={callbacks.onInspectFile} onOpenSplit={callbacks.onOpenSplit}
-          onRunCommand={callbacks.onRunCommand} onAttachPath={callbacks.onAttachPath} onCopy={callbacks.onCopy} />
+          onRunCommand={callbacks.onRunCommand} onAttachPath={callbacks.onAttachPath} onCopy={callbacks.onCopy}
+          onFixError={callbacks.onResend} />
           : <spacer key="lazy" size="none" />}
       </tool>;
     }

@@ -17,6 +17,8 @@ import type { PromptTemplate } from './templates';
 import { buildSessionResumeCommand, buildTurnOutline, filterTurnOutline } from './turn-outline';
 import { formatAccountSnapshot } from './ui-session-helpers';
 import type { WorkspaceProfile } from './workspace-profiles';
+import { isAllowedWebPreviewUrl } from './output-parser';
+import { TernWeb } from './tern-elements';
 import {
   DEFAULT_MODEL_ID,
   DEFAULT_PREFS,
@@ -180,6 +182,7 @@ export interface PanelRenderContext {
   usageTab: string;
   panelError: string;
   userPrefs: UserPrefs;
+  supportedKinds?: ReadonlySet<string>;
   commands: readonly Command[];
   sessionDiffs: readonly SessionDiffItem[];
   choices: readonly Choice[];
@@ -278,6 +281,7 @@ export interface PanelRenderContext {
   onRefreshRemoteControl?(): void;
   onStartRemoteControl?(): void;
   onStopRemoteControl?(): void;
+  onOpenExternalUrl?(url: string): void;
 }
 
 function renderPrefsPanel(ctx: PanelRenderContext): JSX.Element {
@@ -1006,11 +1010,13 @@ function renderInspectOverlay(ctx: PanelRenderContext, p: Extract<Panel, { kind:
   const item = p.item;
   const isMedia = item.type === 'image-path' || item.type === 'image-blob';
   const isDir = item.type === 'dir';
+  const isWeb = item.type === 'web';
   const overlaySize = isMedia ? ctx.rLayout.panelSize : ctx.rLayout.inspectSize;
   const bodyMaxH = ctx.rLayout.inspectBodyMaxH;
   const copyText = item.type === 'file' ? item.content
     : item.type === 'diff' ? item.hunks.flatMap(h => h.lines).join('\n')
     : isDir ? item.preview.entries.map(e => `${e.kind === 'dir' ? `${e.name}/` : e.name}${e.ignored ? ' [gitignored]' : ''}`).join('\n')
+    : isWeb ? item.url
     : undefined;
   const attachablePath = item.type === 'image-path' || item.type === 'diff' || item.type === 'file'
     ? item.path
@@ -1021,22 +1027,26 @@ function renderInspectOverlay(ctx: PanelRenderContext, p: Extract<Panel, { kind:
     : isDir && cleanInspectDir && cleanInspectDir !== '.'
       ? '.'
       : undefined;
+  const canEmbedWeb = isWeb && isAllowedWebPreviewUrl(item.url) && (!ctx.supportedKinds || ctx.supportedKinds.size === 0 || ctx.supportedKinds.has('web'));
 
   return <overlay key="panel" anchor="center" modal size={overlaySize}
     head={p.title}
-    icon={isMedia ? 'file-image' : isDir ? 'folder' : item.type === 'diff' ? 'diff' : 'file'}
+    icon={isMedia ? 'file-image' : isDir ? 'folder' : isWeb ? 'link' : item.type === 'diff' ? 'diff' : 'file'}
     meta={p.subtitle}
     end={<button keys={['esc']} variant="quiet" onClick={ctx.onClosePanel}>Close</button>}
     foot={<row gap="xs" justify="between" align="center" wrap>
       <text><span s="muted">{item.type === 'file' && item.truncated ? 'Preview truncated at 64 KB · '
-        : isDir && item.preview.truncated ? `Showing ${item.preview.entries.length} of ${item.preview.totalCount} entries · ` : ''}Up/Down/PgUp/PgDn scroll · c copy · s split · a attach · Esc close</span></text>
+        : isDir && item.preview.truncated ? `Showing ${item.preview.entries.length} of ${item.preview.totalCount} entries · `
+        : isWeb ? 'Embedded web preview is passive until clicked · '
+        : ''}Up/Down/PgUp/PgDn scroll · c copy · s split · a attach · Esc close</span></text>
       <row gap="xs">
         {parentInspectDir && <button size="sm" icon="back" onClick={() => ctx.onInspectDirPath(parentInspectDir)}>Up</button>}
+        {isWeb && ctx.onOpenExternalUrl && <button size="sm" icon="link" onClick={() => ctx.onOpenExternalUrl?.(item.url)}>Open in browser</button>}
         {item.type === 'diff' && <button size="sm" onClick={() => {
           const next: DiffMode = ctx.userPrefs.diffMode === 'auto' ? 'unified' : ctx.userPrefs.diffMode === 'unified' ? 'split' : 'auto';
           ctx.onUpdatePrefs({ diffMode: next });
         }}>Layout: {ctx.userPrefs.diffMode}</button>}
-        {copyText !== undefined && <button size="sm" icon="copy" onClick={() => ctx.onCopy(copyText)}>Copy</button>}
+        {copyText !== undefined && <button size="sm" icon="copy" onClick={() => ctx.onCopy(copyText)}>{isWeb ? 'Copy URL' : 'Copy'}</button>}
         {attachablePath && !isMedia && (ctx.pathExists ?? cachedPathExists)(resolve(ctx.options.cwd, attachablePath.replace(/\/+$/, ''))) && <>
           {!isDir && <button size="sm" icon="split" onClick={() => ctx.onOpenSplit(attachablePath)}>Tern split</button>}
           <button size="sm" variant="primary" onClick={() => {
@@ -1052,6 +1062,14 @@ function renderInspectOverlay(ctx: PanelRenderContext, p: Extract<Panel, { kind:
     {item.type === 'image-blob' && <col align="center" justify="center" gap="sm">
       <image blob={item.blob} alt={item.name ?? item.mimeType} />
     </col>}
+    {isWeb && (canEmbedWeb
+      ? <col gap="xs">
+        <TernWeb url={item.url} title={p.title} h={bodyMaxH} />
+      </col>
+      : <col gap="sm">
+        <text wrap="word">Embedded web preview is unavailable for this URL or Tern version. Open it in your system browser instead.</text>
+        <code wrap>{item.url}</code>
+      </col>)}
     {item.type === 'diff' && (item.hunks.length
       ? <scroll key="inspect-scroll" bar="always" max={{ h: bodyMaxH }}><diff mode={ctx.userPrefs.diffMode} path={item.path} hunks={item.hunks} /></scroll>
       : <text><span s="muted">No diff hunks recorded.</span></text>)}

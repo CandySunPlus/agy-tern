@@ -3176,6 +3176,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       usageTab,
       panelError,
       userPrefs,
+      supportedKinds: session ? new Set(session.caps.kinds) : undefined,
       commands: availableCommands(),
       sessionDiffs: panel.kind === 'changes' ? getSessionDiffs() : [],
       choices: panelChoices(),
@@ -3418,6 +3419,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       onRefreshRemoteControl: loadRemoteControlStatus,
       onStartRemoteControl: () => runRemoteControlToggle('start'),
       onStopRemoteControl: () => runRemoteControlToggle('stop'),
+      onOpenExternalUrl: openUrlExternally,
     });
   }
 
@@ -3546,6 +3548,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       agentStatus,
       agentAvatarBlob: antigravityLogoBlob,
       prefs: userPrefs,
+      supportedKinds: session ? new Set(session.caps.kinds) : undefined,
       proseMaxW: layout.proseMaxW,
       thoughtFoldOverrides: st.thoughtFoldOverrides,
       toolFoldOverrides: st.toolFoldOverrides,
