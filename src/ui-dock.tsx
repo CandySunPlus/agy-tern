@@ -117,7 +117,7 @@ export interface WorkingHudRowProps {
 export function WorkingHudRow(props: WorkingHudRowProps): JSX.Element {
   return <row key="hud" role="omp.working" {...({ chatPart: 'working' } as Record<string, unknown>)} justify="between" align="center" gap="sm" wrap>
     <row gap="sm" align="center" wrap>
-      {(props.busy || props.activeToolsCount > 0 || props.sessionProcs.length > 0) ? <row key="live-turn" gap="sm" align="center">
+      {(props.busy || props.activeToolsCount > 0 || props.sessionProcs.length > 0) ? <row key="live-turn" gap="sm" align="center" wrap>
         <spinner style="starburst" />
         <shimmer mode="kitt" text={props.liveTaskLabel} />
         {props.streamRate !== undefined && <rate key="stream-rate" value={props.streamRate} unit="ch/s" />}
@@ -128,13 +128,13 @@ export function WorkingHudRow(props: WorkingHudRowProps): JSX.Element {
         {props.hudInspectTarget && <button size="sm" variant="quiet" onClick={() => props.onInspectTask(props.hudInspectTarget!)}>Live output</button>}
         <button size="sm" variant="quiet" onClick={props.onOpenTasks}>{props.sessionProcs.length ? `Tasks (${props.sessionProcs.length})` : 'Tasks'}</button>
         {props.busy
-          ? <button size="sm" variant="danger" disabled={props.cancelling && 'Cancellation requested'} onClick={props.onStop}>
+          ? <button role="agy.hud.stop" size="sm" variant="danger" disabled={props.cancelling && 'Cancellation requested'} onClick={props.onStop}>
             {props.cancelling ? 'Stopping...' : 'Stop'}
           </button>
           : props.primarySessionProc && <button size="sm" variant="danger" onClick={() => props.onKillProcess(props.primarySessionProc!)}>
             {`Kill PID ${props.primarySessionProc.pid}`}
           </button>}
-      </row> : props.startupBusy && <row key="startup-hud" gap="sm" align="center">
+      </row> : props.startupBusy && <row key="startup-hud" gap="sm" align="center" wrap>
         <spinner style="orbit" />
         <shimmer mode="classic" text={props.startupLabel} />
         <elapsed age={props.hudAgeMs} />

@@ -297,12 +297,26 @@ export function buildUnifiedDiffHunks(oldText: string, newText: string, contextL
   return result;
 }
 
-/** Prefer a workspace-relative path label when inside cwd. */
-export function formatPathLabel(filePath: string, cwd: string): string {
-  if (!filePath || !isAbsolute(filePath)) return filePath;
+/** Prefer a workspace-relative path label when inside cwd; normalize external `../` paths cleanly. */
+export function formatPathLabel(filePath: string, cwd: string, homeDir = homedir()): string {
+  if (!filePath) return filePath;
+  const normalizedHome = homeDir.replace(/\/+$/, '');
+  const shortenHome = (absPath: string): string =>
+    normalizedHome && (absPath === normalizedHome || absPath.startsWith(`${normalizedHome}/`))
+      ? `~${absPath.slice(normalizedHome.length)}`
+      : absPath;
+
+  if (!isAbsolute(filePath)) {
+    if (!filePath.startsWith('../') && filePath !== '..') return filePath;
+    const resolved = resolve(cwd, filePath);
+    const relFromResolved = relative(cwd, resolved);
+    if (!relFromResolved) return '.';
+    if (!relFromResolved.startsWith('..') && !isAbsolute(relFromResolved)) return relFromResolved;
+    return shortenHome(resolved);
+  }
   const rel = relative(cwd, filePath);
   if (!rel) return '.';
-  if (rel.startsWith('..') || isAbsolute(rel)) return filePath;
+  if (rel.startsWith('..') || isAbsolute(rel)) return shortenHome(filePath);
   return rel;
 }
 

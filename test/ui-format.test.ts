@@ -57,10 +57,12 @@ describe('ui formatting helpers', () => {
     ]);
   });
 
-  test('shortens workspace paths while preserving external paths', () => {
+  test('shortens workspace paths while normalizing external parent-relative paths', () => {
     expect(formatPathLabel('/repo/app/src/ui.tsx', '/repo/app')).toBe('src/ui.tsx');
     expect(formatPathLabel('/etc/hosts', '/repo/app')).toBe('/etc/hosts');
     expect(formatPathLabel('relative/file.ts', '/repo/app')).toBe('relative/file.ts');
+    expect(formatPathLabel('../../../../../../tmp/icn-lms-bugfix-batch3', '/home/user/Code/github.com/org/repo', '/home/user')).toBe('/tmp/icn-lms-bugfix-batch3');
+    expect(formatPathLabel('../../../../.gemini/antigravity-cli/skills', '/home/user/Code/github.com/org/repo', '/home/user')).toBe('~/.gemini/antigravity-cli/skills');
   });
 
   test('summarizes tool calls into native targets, inline vs card frames, and diff badges', () => {

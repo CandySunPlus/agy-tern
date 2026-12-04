@@ -3873,7 +3873,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const sessionProcs = liveProcesses.filter(proc => proc.category !== 'mcp');
     const rowsNow = viewportRows();
     const colsNow = viewportCols();
-    const showComposerBar = rowsNow >= 18;
+    // Keep composer bar & chrome structurally stable across desktop/mobile resizes; CSS @media handles narrow phones.
+    const showComposerBar = rowsNow >= 12;
     const startupBusy = agentConnecting || startupSyncingConfig || Boolean(sessionOperation);
     const startupLabel = sessionOperation ?? startupStageLabel(connectionStage);
     const showHud = !!(busy || startupBusy || activeTools.length > 0 || sessionProcs.length > 0 || (planSummary && activePlan) || (!showComposerBar && contextUsage));
@@ -4110,7 +4111,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const canSendExternal = Boolean(agent && !disconnected && !authBusy && !permissions.length && !changingConfig && !sessionOperation);
     const view: Renderable = {
       main: <col>
-        {userPrefs.showSessionTabs && openSessionTabs.length > 1 && rowsNow >= 18 && <SessionTabsBar
+        {userPrefs.showSessionTabs && openSessionTabs.length > 1 && rowsNow >= 12 && <SessionTabsBar
           openSessionTabs={openSessionTabs}
           activeSessionId={sid}
           sessionTitle={sessionTitle}
@@ -4225,7 +4226,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             onManage={() => openPanel({ kind: 'queue' })}
           />}
           <col key="composer" role="omp.editor" {...({ composerPart: 'composer', foldUnfocused: false } as Record<string, unknown>)} tone={busy ? 'pending' : undefined} gap="xs">
-            {rowsNow >= 16 && <row key="ctx" role="agy.composer.context" justify="between" align="center" gap="sm">
+            {rowsNow >= 12 && <row key="ctx" role="agy.composer.context" justify="between" align="center" gap="sm" wrap>
               <button size="sm" variant="quiet" icon="folder"
                 disabled={(!!permission || authBusy) && 'Finish current prompt'}
                 title={`Working directory: ${options.cwd}${options.additionalDirectories?.length ? ` (+${options.additionalDirectories.length} --add-dir)` : ''}`}
@@ -4241,8 +4242,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 )}
                 onClick={() => openPanel({ kind: 'changes' })}>
                 {gitBranch
-                  ? `${formatCompactWorkspacePath(options.cwd, colsNow < 84 ? 22 : 34)} (${gitBranch})`
-                  : formatCompactWorkspacePath(options.cwd, colsNow < 84 ? 26 : 38)}
+                  ? `${formatCompactWorkspacePath(options.cwd, 26)} (${gitBranch})`
+                  : formatCompactWorkspacePath(options.cwd, 30)}
               </button>
               <button size="sm" variant="quiet" icon="history"
                 disabled={(!!permission || authBusy) && 'Finish current prompt'}
@@ -4260,7 +4261,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 {sid
                   ? (() => {
                     const label = sessionTitle(sid);
-                    const maxLen = colsNow < 84 ? 18 : 28;
+                    const maxLen = 22;
                     const short = label.length > maxLen ? `${label.slice(0, maxLen - 3)}...` : label;
                     return `${short} · ${sid.slice(0, 8)}`;
                   })()
@@ -4379,8 +4380,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 onSend={handleExternalSend}
                 onAction={{ send, stop }} />
             </row>
-            <row key="composer-bar" role="omp.composer.bar" {...({ composerPart: 'bar' } as Record<string, unknown>)} justify="between" align="center" gap="sm">
-              <row gap="xs" align="center">
+            <row key="composer-bar" role="omp.composer.bar" {...({ composerPart: 'bar' } as Record<string, unknown>)} justify="between" align="center" gap="sm" wrap>
+              <row role="agy.composer.bar.left" gap="xs" align="center" wrap>
                 {showComposerBar && currentModel && <button size="sm" variant="quiet" icon="model"
                   disabled={(!agent || disconnected || !!permission) && 'Wait until connected'}
                   title="Change model (/model)"
@@ -4403,7 +4404,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                   {configLabel(currentMode)}
                 </button>}
               </row>
-              <row gap="sm" align="center">
+              <row role="agy.composer.bar.right" gap="sm" align="center" wrap>
                 {showComposerBar && contextUsage && <meter key="context" style="bar" size="sm"
                   value={contextUsage.percent / 100}
                   thresholds={{ warn: 0.75, bad: 0.9 }}
@@ -4636,9 +4637,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     if (!session) return quitting ? outcome : { kind: 'unavailable' };
     if (signal.aborted || quitting) return outcome;
     const initialNativeChat = (launch?.surfaceMode ?? userPrefs.surfaceMode) === 'native-chat';
+    const surfaceTitle = `${workspaceName} · agy-tern`;
     surface = session.open(initialNativeChat
-      ? { mode: 'inline', role: 'omp.session', title: 'Antigravity · agy-tern', font: userPrefs.surfaceFont }
-      : { mode: 'screen', title: 'Antigravity · agy-tern', font: userPrefs.surfaceFont });
+      ? { mode: 'inline', role: 'omp.session', title: surfaceTitle, font: userPrefs.surfaceFont }
+      : { mode: 'screen', title: surfaceTitle, font: userPrefs.surfaceFont });
     antigravityLogoBlob = loadAntigravityLogoBlob();
     if (session.caps.features.includes('styles')) {
       surface.stylesheet('agy-composer', COMPOSER_LAYOUT_CSS);
