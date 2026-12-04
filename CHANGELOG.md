@@ -2,6 +2,16 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [2.0.1] - 2026-12-04
+
+### Improved
+- **Rapid-Step Prompt History Timer (`1.2s`)**: Added `shouldStepPromptHistory` (`PROMPT_HISTORY_STEP_GRACE_MS = 1200`) in [src/draft.ts](src/draft.ts), [src/session-state.ts](src/session-state.ts), and [src/ui.tsx](src/ui.tsx) so consecutive `Up`/`Down` taps within 1.2 seconds jump immediately across multi-line prompts in history, while pausing past 1.2s (or moving horizontally / editing) seamlessly edits lines inside the recalled prompt.
+- **Mobile Remote Layout & Desktop/Mobile Consistency**:
+  - Eliminated overlapping composer controls (`High`/`Default` and context meter/`Usage`/`Stop`), right-edge clipping in `agy.composer.context`, and crushed HUD shimmer labels on narrow mobile viewports by adding clean flex wrapping (`wrap`, `flex-shrink: 0`, `min-width: 0`) across [src/ui.tsx](src/ui.tsx), [src/ui-dock.tsx](src/ui-dock.tsx), and [src/surface-styles.ts](src/surface-styles.ts).
+  - Stabilized the shared TSP node tree across desktop and mobile clients (`showComposerBar`, `ctx`, `session-tabs`, and label widths no longer flip/teleport controls when switching between desktop and mobile or opening the mobile keyboard), delegating phone-specific refinements cleanly to `@media (max-width: 560px)` CSS (auto-hiding the touch-redundant key legend and duplicate HUD Stop button, widening user bubbles to `88vw`).
+  - Normalized parent-relative external paths (`../../../../.gemini/...` -> `~/.gemini/...`, `../../../../../../tmp/...` -> `/tmp/...`) in `formatPathLabel` ([src/ui-format.ts](src/ui-format.ts)).
+  - Placed the workspace name first in surface titles (`<workspace> · agy-tern`) so Tern Mobile's header and Switch Tab sheet distinguish repositories immediately.
+
 ## [2.0.0] - 2026-12-02
 
 ### Added
