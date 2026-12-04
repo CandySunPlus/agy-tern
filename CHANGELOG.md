@@ -2,6 +2,22 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [2.1.0] - 2026-12-05
+
+### Security
+- **Release Tarball & Symlink Validation**: Hardened [scripts/install.sh](scripts/install.sh) and [src/updater.ts](src/updater.ts) to verify every tarball entry before extraction, rejecting absolute paths, `..` traversal, symlinks, hardlinks, and device/special files before unpacking.
+- **Symlink-Safe Workspace Bounds**: Added `resolveBoundedWorkspacePath` in [src/files.ts](src/files.ts) using `realpathSync` across workspace roots and `--add-dir` directories, and applied the same bounds check to `openFileInTernSplit` in [src/tern-window.ts](src/tern-window.ts) (preventing symlink escapes outside authorized directories).
+- **Full Command Confirmation Preview**: Expanded the `confirm` modal overlay in [src/panels.tsx](src/panels.tsx) and [src/ui.tsx](src/ui.tsx) to display the complete, untruncated command inside a scrollable `<code lang="sh">` block before launching a command in a Tern split.
+- **Luau Carly Bridge Input Sanitization**: Hardened [tern-plugin/agy-tern-bridge/window.luau](tern-plugin/agy-tern-bridge/window.luau) to strip ANSI/C0 control bytes and newlines in `dispatch` (`sanitize_dispatch_prompt`) and validate branch names against `git check-ref-format` rules in `open_worktree` (`validate_worktree_branch_name`).
+
+### Fixed
+- **Mobile Touch Single-Tap Picker Activation**: Updated `onActivate` across all 9 pickers (`changes`, `find`, `turns`, `queue`, `commands`, `mcp`, `plugins`, `templates`, `tasks`) in [src/panels.tsx](src/panels.tsx) to resolve `event.item` directly with `highlighted` fallback, fixing single-tap touch activation when no prior `onSelect` event fired.
+- **Symlink & Unicode Session Path Matching**: Added `normalizeWorkspacePath` (`realpathSync` + Unicode `NFC`) in [src/picker-nav.ts](src/picker-nav.ts) and [src/panels.tsx](src/panels.tsx) so `/sessions` matches workspace folders consistently across symlinks and macOS/Linux NFC/NFD paths and displays an accurate `This folder` tab count.
+- **Narrow Viewport & Card Layout Polish**:
+  - Stacked submitted follow-up response items vertically inside a `<col gap="sm">` card in [src/transcript-view.tsx](src/transcript-view.tsx) so long question labels and answers wrap cleanly on phones.
+  - Truncated attachment paths longer than 36 characters (`...tail`) in the `/context` **Draft Attachment Token Breakdown** ([src/panels.tsx](src/panels.tsx)).
+  - Added mobile `@media (max-width: 560px)` polish in [src/surface-styles.ts](src/surface-styles.ts) for message body `min-width: 0; max-width: 100%`, composer context label ellipsis, and tighter dock status horizontal padding while preserving desktop/mobile consistency.
+
 ## [2.0.1] - 2026-12-04
 
 ### Improved
