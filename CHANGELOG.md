@@ -2,6 +2,14 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [2.2.2] - 2026-12-05
+
+### Added
+- **Centered Startup Composer with Spring Glide-to-Bottom**:
+  - Opens new empty desktop sessions with the composer card seated in the visual center of the viewport below the Antigravity startup hero (`agy.dock.lift`), with quick-start suggestion chips aligned directly underneath in a single balanced row ([src/ui.tsx](src/ui.tsx), [src/ui-dock.tsx](src/ui-dock.tsx), [src/surface-styles.ts](src/surface-styles.ts)).
+  - The instant the user starts typing, attaches context, or sends a prompt, `agy.dock.lift` collapses smoothly to `agy.dock.floor` (`560ms spring(560ms, 0.2)`), gliding the composer down to the bottom dock above the status bar while staying stably anchored for the session (and resetting to centered on `/new`).
+  - Automatically stays bottom-docked on narrow mobile viewports (`@media (max-width: 560px)` / `rowsNow < 24`) and respects `prefers-reduced-motion: reduce` / `.sf-still`.
+
 ## [2.2.1] - 2026-12-05
 
 ### Fixed & Improved
