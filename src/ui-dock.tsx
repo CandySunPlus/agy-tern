@@ -30,6 +30,7 @@ export interface WelcomeEmptyStateProps {
 
 export function WelcomeEmptyState(props: WelcomeEmptyStateProps): JSX.Element {
   const connecting = !props.agent && !props.disconnected;
+  const showIntroStage = props.rowsNow >= 14;
   const heroTitle = props.agent
     ? (props.workspaceName ? `Antigravity · ${props.workspaceName}` : 'Antigravity')
     : props.disconnected
@@ -39,10 +40,18 @@ export function WelcomeEmptyState(props: WelcomeEmptyStateProps): JSX.Element {
     role={connecting ? 'agy.welcome.connecting' : 'agy.welcome'}
     {...(props.useNativeChat ? ({ chatPart: 'welcome' } as Record<string, unknown>) : {})}
     gap={props.compactEmpty ? 'sm' : 'md'} align="center">
-    {!props.compactEmpty && <row key="intro-sky" role="agy.welcome.sky" aria="Antigravity startup horizon" />}
-    {!props.compactEmpty && props.antigravityLogoBlob && <avatar key="agy-brand" role="agy.brand.avatar" variant="square" size="lg"
+    {showIntroStage && <row key="intro-burst" role="agy.welcome.burst" aria="Antigravity startup wave">
+      <spacer size="lg" />
+    </row>}
+    {showIntroStage && <row key="intro-sky" role="agy.welcome.sky" align="center" justify="center" aria="Antigravity startup horizon">
+      <spacer size="lg" />
+    </row>}
+    {showIntroStage && props.antigravityLogoBlob && <avatar key="agy-brand" role="agy.brand.avatar" variant="square" size="lg"
       blob={props.antigravityLogoBlob} text="AG" seed="antigravity" title="Antigravity (agy acp)" />}
-    {!props.compactEmpty && <text key="intro-title" role="agy.welcome.title">
+    {showIntroStage && <row key="intro-flux" role="agy.welcome.flux" align="center" justify="center" aria="Antigravity status filament">
+      <spacer size="xs" />
+    </row>}
+    {showIntroStage && <text key="intro-title" role="agy.welcome.title">
       <span s="strong">{heroTitle}</span>
     </text>}
     {connecting && <row key="startup-progress" role="agy.welcome.progress" gap="sm" align="center">
@@ -50,7 +59,7 @@ export function WelcomeEmptyState(props: WelcomeEmptyStateProps): JSX.Element {
       <shimmer mode="kitt" text={props.connectionLabel} />
       <elapsed age={props.hudAgeMs} />
     </row>}
-    <empty icon={props.compactEmpty ? undefined : props.antigravityLogoBlob ? '' : 'tern'}
+    <empty icon={showIntroStage ? (props.antigravityLogoBlob ? undefined : 'tern') : undefined}
       title={props.agent ? 'Ask Antigravity about this project' : props.disconnected ? 'Connection closed' : 'Preparing workspace session'}
       text={props.compactEmpty
         ? (props.agent ? 'Use / for commands or @ for files & dirs.' : props.disconnected ? 'Reconnect or open /account to sign in.' : props.connectionLabel)
