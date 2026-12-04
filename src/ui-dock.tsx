@@ -12,6 +12,7 @@ import { ToolBody, type InspectTarget } from './transcript-view';
 export interface WelcomeEmptyStateProps {
   readonly useNativeChat: boolean;
   readonly compactEmpty: boolean;
+  readonly workspaceName?: string;
   readonly agent: AgentSession | undefined;
   readonly disconnected: boolean;
   readonly permission: PermissionPrompt | undefined;
@@ -23,27 +24,45 @@ export interface WelcomeEmptyStateProps {
   readonly onOpenSessions: () => void;
   readonly onOpenChanges: () => void;
   readonly onSubmitExplain: () => void;
+  readonly onReconnect?: () => void;
+  readonly onOpenAccount?: () => void;
 }
 
 export function WelcomeEmptyState(props: WelcomeEmptyStateProps): JSX.Element {
-  return <col key="empty-wrap" {...(props.useNativeChat ? ({ chatPart: 'welcome' } as Record<string, unknown>) : {})}
+  const connecting = !props.agent && !props.disconnected;
+  const heroTitle = props.agent
+    ? (props.workspaceName ? `Antigravity · ${props.workspaceName}` : 'Antigravity')
+    : props.disconnected
+      ? 'Antigravity unavailable'
+      : 'Antigravity';
+  return <col key="empty-wrap"
+    role={connecting ? 'agy.welcome.connecting' : 'agy.welcome'}
+    {...(props.useNativeChat ? ({ chatPart: 'welcome' } as Record<string, unknown>) : {})}
     gap={props.compactEmpty ? 'sm' : 'md'} align="center">
-    {!props.agent && !props.disconnected && <row key="startup-progress" gap="sm" align="center">
-      <spinner style="orbit" />
-      <shimmer mode="classic" text={props.connectionLabel} />
-      <elapsed age={props.hudAgeMs} />
-    </row>}
+    {!props.compactEmpty && <row key="intro-sky" role="agy.welcome.sky" aria="Antigravity startup horizon" />}
     {!props.compactEmpty && props.antigravityLogoBlob && <avatar key="agy-brand" role="agy.brand.avatar" variant="square" size="lg"
       blob={props.antigravityLogoBlob} text="AG" seed="antigravity" title="Antigravity (agy acp)" />}
+    {!props.compactEmpty && <text key="intro-title" role="agy.welcome.title">
+      <span s="strong">{heroTitle}</span>
+    </text>}
+    {connecting && <row key="startup-progress" role="agy.welcome.progress" gap="sm" align="center">
+      <spinner style="starburst" />
+      <shimmer mode="kitt" text={props.connectionLabel} />
+      <elapsed age={props.hudAgeMs} />
+    </row>}
     <empty icon={props.compactEmpty ? undefined : props.antigravityLogoBlob ? '' : 'tern'}
-      title={props.agent ? 'Ask Antigravity about this project' : props.disconnected ? 'Antigravity is unavailable' : 'Connecting to Antigravity'}
+      title={props.agent ? 'Ask Antigravity about this project' : props.disconnected ? 'Connection closed' : 'Preparing workspace session'}
       text={props.compactEmpty
-        ? (props.agent ? 'Use / for commands or @ for files & dirs.' : props.disconnected ? 'Open /account to sign in.' : props.connectionLabel)
+        ? (props.agent ? 'Use / for commands or @ for files & dirs.' : props.disconnected ? 'Reconnect or open /account to sign in.' : props.connectionLabel)
         : (props.agent
           ? 'Type / for commands or @ to attach files, directories, and images (including gitignored entries). Thoughts, diffs, and one-time approvals appear here.'
           : props.disconnected
-            ? 'Open /account to sign in, or Quit to return to your shell.'
+            ? 'Reconnect to restart the official agy ACP session, or open /account to check sign-in.'
             : 'Initializing ACP subprocess, verifying shared agy authentication, and opening session...')} />
+    {props.disconnected && (props.onReconnect || props.onOpenAccount) && <row key="reconnect-actions" gap="sm" align="center">
+      {props.onReconnect && <button size="sm" variant="primary" icon="repeat" onClick={props.onReconnect}>Reconnect</button>}
+      {props.onOpenAccount && <button size="sm" variant="quiet" icon="user" onClick={props.onOpenAccount}>Account</button>}
+    </row>}
     {props.agent && !props.disconnected && !props.permission && props.rowsNow >= 20 && <suggestions variant="chips"
       items={[
         { id: 'explain', text: 'Summarize this project structure', icon: 'compass' },

@@ -4,6 +4,8 @@ import { DEFAULT_PREFS } from '../src/prefs';
 import type { ToolStep } from '../src/model';
 import { computeResponsiveLayout } from '../src/ui-format';
 import { renderActivePanel, type Panel, type PanelRenderContext } from '../src/panels';
+import { WelcomeEmptyState } from '../src/ui-dock';
+import { AGY_MOTION_CSS, COMPOSER_LAYOUT_CSS } from '../src/surface-styles';
 import { cachedPathExists, Entry, type EntryCallbacks } from '../src/transcript-view';
 
 function baseContext(panel: Panel): PanelRenderContext {
@@ -803,5 +805,59 @@ describe('panel renderers & transcript view helpers', () => {
     const contextJson = JSON.stringify(renderActivePanel(contextCtx));
     expect(contextJson).toContain(`file: ...${longPath.slice(-33)}`);
     expect(contextJson).not.toContain(`file: ${longPath}`);
+  });
+
+  test('WelcomeEmptyState renders native startup intro stage, connecting progress, and disconnect reconnect actions', () => {
+    const connectingJson = JSON.stringify(WelcomeEmptyState({
+      useNativeChat: false,
+      compactEmpty: false,
+      workspaceName: 'agy-tern',
+      agent: undefined,
+      disconnected: false,
+      permission: undefined,
+      connectionLabel: 'Opening workspace session (3/4)',
+      hudAgeMs: 1_200,
+      antigravityLogoBlob: 'blob-logo',
+      rowsNow: 40,
+      onOpenSettings: () => {},
+      onOpenSessions: () => {},
+      onOpenChanges: () => {},
+      onSubmitExplain: () => {},
+      onReconnect: () => {},
+      onOpenAccount: () => {},
+    }));
+    expect(connectingJson).toContain('"role":"agy.welcome.connecting"');
+    expect(connectingJson).toContain('"role":"agy.welcome.sky"');
+    expect(connectingJson).toContain('"role":"agy.brand.avatar"');
+    expect(connectingJson).toContain('"role":"agy.welcome.title"');
+    expect(connectingJson).toContain('"role":"agy.welcome.progress"');
+    expect(connectingJson).toContain('"style":"starburst"');
+    expect(connectingJson).toContain('"mode":"kitt"');
+
+    const disconnectedJson = JSON.stringify(WelcomeEmptyState({
+      useNativeChat: false,
+      compactEmpty: false,
+      workspaceName: 'agy-tern',
+      agent: undefined,
+      disconnected: true,
+      permission: undefined,
+      connectionLabel: 'Disconnected',
+      hudAgeMs: 0,
+      antigravityLogoBlob: 'blob-logo',
+      rowsNow: 40,
+      onOpenSettings: () => {},
+      onOpenSessions: () => {},
+      onOpenChanges: () => {},
+      onSubmitExplain: () => {},
+      onReconnect: () => {},
+      onOpenAccount: () => {},
+    }));
+    expect(disconnectedJson).toContain('"role":"agy.welcome"');
+    expect(disconnectedJson).toContain('Reconnect');
+    expect(disconnectedJson).toContain('Account');
+
+    expect(COMPOSER_LAYOUT_CSS).toContain('omp-intro(braille band');
+    expect(AGY_MOTION_CSS).toContain('-stencil-text-effect: reveal');
+    expect(AGY_MOTION_CSS).toContain('-stencil-time: 60s');
   });
 });
