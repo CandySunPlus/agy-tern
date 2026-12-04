@@ -26,6 +26,7 @@ export interface SessionUiState {
   undoStack: Draft[];
   historyIndex: number | undefined;
   historyStash: Draft | undefined;
+  historySteppedAt: number | undefined;
   attachedFiles: string[];
   pinnedFiles: string[];
   attachedDirs: string[];
@@ -52,6 +53,7 @@ export function createSessionUiState(sessionId: string, initialDraft?: Draft): S
     undoStack: [],
     historyIndex: undefined,
     historyStash: undefined,
+    historySteppedAt: undefined,
     attachedFiles: [],
     pinnedFiles: [],
     attachedDirs: [],
@@ -198,6 +200,7 @@ export class SessionStateManager {
     if (stack.length > 50) stack.shift();
     this._activeState.historyIndex = undefined;
     this._activeState.historyStash = undefined;
+    this._activeState.historySteppedAt = undefined;
   }
 
   applyUndo(): Draft | undefined {
@@ -206,10 +209,11 @@ export class SessionStateManager {
     this._activeState.draft = previous;
     this._activeState.historyIndex = undefined;
     this._activeState.historyStash = undefined;
+    this._activeState.historySteppedAt = undefined;
     return previous;
   }
 
-  stepPromptHistory(history: readonly string[], direction: -1 | 1): boolean {
+  stepPromptHistory(history: readonly string[], direction: -1 | 1, now = Date.now()): boolean {
     if (!history.length) return false;
     const st = this._activeState;
     if (direction === -1) {
@@ -220,10 +224,12 @@ export class SessionStateManager {
       } else if (st.historyIndex > 0) {
         st.historyIndex--;
       } else {
+        st.historySteppedAt = now;
         return true;
       }
       const value = history[st.historyIndex]!;
       st.draft = { text: value, cursor: value.length };
+      st.historySteppedAt = now;
       return true;
     }
     if (st.historyIndex === undefined) return false;
@@ -231,11 +237,13 @@ export class SessionStateManager {
       st.historyIndex++;
       const value = history[st.historyIndex]!;
       st.draft = { text: value, cursor: value.length };
+      st.historySteppedAt = now;
       return true;
     }
     st.draft = st.historyStash ?? { text: '', cursor: 0 };
     st.historyIndex = undefined;
     st.historyStash = undefined;
+    st.historySteppedAt = undefined;
     return true;
   }
 

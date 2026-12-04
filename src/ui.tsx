@@ -18,7 +18,7 @@ import {
   type FollowUpSessionState,
   type QuestionField,
 } from './follow-up';
-import { draftKey, editDraft, isCursorOnFirstRow, isCursorOnLastRow, type Draft } from './draft';
+import { draftKey, editDraft, shouldStepPromptHistory, type Draft } from './draft';
 import { Conversation, type ToolStep, type TranscriptEntry } from './model';
 import { commandCatalog, commandQuery, configLabel, configValues, filterCommands, modelOption, resolveCommand, type Command } from './commands';
 import {
@@ -521,8 +521,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     render();
   }
 
-  function stepPromptHistory(direction: -1 | 1): boolean {
-    return stateManager.stepPromptHistory(promptHistory, direction);
+  function stepPromptHistory(direction: -1 | 1, now = Date.now()): boolean {
+    return stateManager.stepPromptHistory(promptHistory, direction, now);
   }
 
   function exportCurrentTranscript(requestedName?: string): void {
@@ -4470,7 +4470,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
               }} />
             {st.historyIndex !== undefined && <seg key="history" priority={6} icon="history" tone="accent"
               text={`History ${st.historyIndex + 1}/${promptHistory.length}`}
-              title="Up/Down cycles sent prompts; type to keep editing" />}
+              title="Up/Down within 1.2s cycles prompts; pause or move cursor to edit lines" />}
             {!showComposerBar && <seg key="model" priority={9} icon="model"
               tone={(!agent || disconnected || !!permission) ? 'muted' : undefined}
               text={currentModel ? configLabel(currentModel) : 'Model'}
@@ -5557,10 +5557,16 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       const activeSt = stateManager.getActive();
       if (!key.ctrl && !key.alt && !key.meta && !key.shift && (key.name === 'up' || key.name === 'down')) {
         const dir = key.name === 'up' ? -1 : 1;
-        const canStepHistory = dir === -1
-          ? (activeSt.draft.text === '' || (activeSt.historyIndex !== undefined && isCursorOnFirstRow(activeSt.draft.text, activeSt.draft.cursor, wrapWidth)))
-          : (activeSt.historyIndex !== undefined && isCursorOnLastRow(activeSt.draft.text, activeSt.draft.cursor, wrapWidth));
-        if (canStepHistory && stepPromptHistory(dir)) {
+        const now = Date.now();
+        const canStepHistory = shouldStepPromptHistory({
+          direction: dir,
+          draft: activeSt.draft,
+          historyIndex: activeSt.historyIndex,
+          historySteppedAt: activeSt.historySteppedAt,
+          now,
+          wrapWidth,
+        });
+        if (canStepHistory && stepPromptHistory(dir, now)) {
           autocompleteDismissed = true;
           commandSelection = 0;
           fileSelection = 0;
@@ -5569,6 +5575,9 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         }
       }
       const result = draftKey(activeSt.draft, key, { wrapWidth, ctrlASelectsAll: userPrefs.ctrlASelectsAll });
+      if (result.draft.text !== activeSt.draft.text || result.draft.cursor !== activeSt.draft.cursor) {
+        activeSt.historySteppedAt = undefined;
+      }
       recordUndo(activeSt.draft, result.draft);
       activeSt.draft = result.draft;
       autocompleteDismissed = false;
