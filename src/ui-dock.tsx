@@ -20,6 +20,7 @@ export interface WelcomeEmptyStateProps {
   readonly hudAgeMs: number;
   readonly antigravityLogoBlob?: string;
   readonly rowsNow: number;
+  readonly hideSuggestions?: boolean;
   readonly onOpenSettings: () => void;
   readonly onOpenSessions: () => void;
   readonly onOpenChanges: () => void;
@@ -61,8 +62,8 @@ export function WelcomeEmptyState(props: WelcomeEmptyStateProps): JSX.Element {
     </row>}
     <empty icon={showIntroStage ? (props.antigravityLogoBlob ? undefined : 'tern') : undefined}
       title={props.agent ? 'Ask Antigravity about this project' : props.disconnected ? 'Connection closed' : 'Preparing workspace session'}
-      text={props.compactEmpty
-        ? (props.agent ? 'Use / for commands or @ for files & dirs.' : props.disconnected ? 'Reconnect or open /account to sign in.' : props.connectionLabel)
+      text={props.compactEmpty || props.hideSuggestions
+        ? (props.agent ? 'Type / for commands or @ to attach files, directories, and images.' : props.disconnected ? 'Reconnect or open /account to sign in.' : props.connectionLabel)
         : (props.agent
           ? 'Type / for commands or @ to attach files, directories, and images (including gitignored entries). Thoughts, diffs, and one-time approvals appear here.'
           : props.disconnected
@@ -72,7 +73,7 @@ export function WelcomeEmptyState(props: WelcomeEmptyStateProps): JSX.Element {
       {props.onReconnect && <button size="sm" variant="primary" icon="repeat" onClick={props.onReconnect}>Reconnect</button>}
       {props.onOpenAccount && <button size="sm" variant="quiet" icon="user" onClick={props.onOpenAccount}>Account</button>}
     </row>}
-    {props.agent && !props.disconnected && !props.permission && props.rowsNow >= 20 && <suggestions variant="chips"
+    {props.agent && !props.disconnected && !props.permission && !props.hideSuggestions && props.rowsNow >= 20 && <suggestions variant="chips"
       items={[
         { id: 'explain', text: 'Summarize this project structure', icon: 'compass' },
         { id: 'changes', text: 'Review /changes', icon: 'diff' },

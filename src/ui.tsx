@@ -339,6 +339,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   let connectionStage: ConnectionStage | undefined;
   let connectStartedAt: number | undefined;
   let startupSyncingConfig = false;
+  const composerDockedSessions = new Set<string>();
   const externalTranscriptStores = new Map<string, TranscriptStore>();
   let lastWorkspaceIndexAt = 0;
   let sessionOperation: string | undefined;
@@ -4136,6 +4137,27 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       return record.node;
     };
     const useNativeChat = (launch?.surfaceMode ?? userPrefs.surfaceMode) === 'native-chat';
+    const dockSessionKey = sid || '__boot__';
+    if (sid && composerDockedSessions.has('__boot__')) {
+      composerDockedSessions.add(sid);
+    }
+    const hasDraftActivity = Boolean(
+      st.draft.text.length ||
+      st.attachedFiles.length ||
+      st.attachedDirs.length ||
+      st.attachedImages.length,
+    );
+    if (hasDraftActivity || visibleEntries.length > 0 || busy || Boolean(permission)) {
+      composerDockedSessions.add(dockSessionKey);
+    }
+    const centerComposer = !useNativeChat &&
+      visibleEntries.length === 0 &&
+      !layout.compactEmpty &&
+      rowsNow >= 24 &&
+      !busy &&
+      !permission &&
+      !hasDraftActivity &&
+      !composerDockedSessions.has(dockSessionKey);
     const transcriptBody = <>
       {hiddenCount > 0 && <row key="older-history" justify="between" align="center" gap="sm" wrap>
         <text><span s="muted">{hiddenCount} earlier {hiddenCount === 1 ? 'entry' : 'entries'} hidden for speed</span></text>
@@ -4156,6 +4178,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           hudAgeMs={hudAgeMs}
           antigravityLogoBlob={antigravityLogoBlob}
           rowsNow={rowsNow}
+          hideSuggestions={centerComposer}
           onOpenSettings={() => openPanel({ kind: 'settings' })}
           onOpenSessions={() => openPanel({ kind: 'sessions' })}
           onOpenChanges={() => openPanel({ kind: 'changes' })}
@@ -4517,6 +4540,21 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                   onClick={send}>Send</button>}
               </row>
             </row>
+          </col>
+          <col key="dock-lift" role={centerComposer ? 'agy.dock.lift' : 'agy.dock.floor'} align="center" gap="sm">
+            {centerComposer && agent && !disconnected && !permission ? <suggestions key="dock-suggestions" variant="chips"
+              items={[
+                { id: 'explain', text: 'Summarize this project structure', icon: 'compass' },
+                { id: 'changes', text: 'Review /changes', icon: 'diff' },
+                { id: 'settings', text: 'Open /settings', icon: 'settings' },
+                { id: 'sessions', text: 'Open /sessions', icon: 'history' },
+              ]}
+              onActivate={event => {
+                if (event.item === 'settings') openPanel({ kind: 'settings' });
+                else if (event.item === 'sessions') openPanel({ kind: 'sessions' });
+                else if (event.item === 'changes') openPanel({ kind: 'changes' });
+                else if (event.item === 'explain') submitPrompt('Summarize this project structure.');
+              }} /> : <spacer size="xs" />}
           </col>
           <status key="bar" role="agy.dock.status" transparent>
             <seg key="state" priority={10}
