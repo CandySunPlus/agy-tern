@@ -2,6 +2,14 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [2.2.1] - 2026-12-05
+
+### Fixed & Improved
+- **Cinematic Multi-Layer Tern Startup Intro (`WelcomeEmptyState`)**:
+  - Fixed empty `<row>` elements collapsing under Tern's `sf-void` (`display: none !important`) rule by mounting `<spacer>` children inside `intro-burst`, `intro-sky`, and `intro-flux` in [src/ui-dock.tsx](src/ui-dock.tsx), and lowered the visibility threshold to `rowsNow >= 14` so splits and mobile screens also display the intro.
+  - Upgraded the startup choreography in [src/surface-styles.ts](src/surface-styles.ts) with a 1.9s one-shot opening wave burst (`flux(0.92, ...)` + `color-field(...)` + `ripple(...)` + 56 `particles(sparks)`), a 118px dual-layer braille + ASCII glyph horizon sky (`omp-intro(braille band, ...)` + `omp-intro(glyphs band, ...)` + drifting `color-field` aurora + 28 sparks), a spring-animated Antigravity crest (`spring(580ms, 0.34)`), a streaming `flux` energy filament divider, and a per-glyph kinetic wordmark reveal (`-stencil-text-effect: reveal` + `spring`).
+  - Removed the duplicate empty-state placeholder icon (`.sf-empty-ic`) under the Antigravity crest and centered the quick-start suggestion chips; verified live across both dark and light themes via `tern shot`.
+
 ## [2.2.0] - 2026-12-05
 
 ### Added
