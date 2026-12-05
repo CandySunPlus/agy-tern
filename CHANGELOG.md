@@ -2,6 +2,13 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [2.2.3] - 2026-12-05
+
+### Fixed
+- **Dual-Viewer Desktop/Mobile Width Consistency (No Shrink When Mobile Attaches)**:
+  - Removed PTY column-dependent inline sizing (`safeCols - 12` prose clamp, `safeCols < 84` modal resize, `safeCols < 56` welcome collapse, and `colsNow >= 96` status tier toggle) from the shared TSP document in [src/ui-format.ts](src/ui-format.ts) and [src/ui.tsx](src/ui.tsx), fixing `proseMaxW` to a constant `'92ch'` so attaching Tern Mobile never shrinks Desktop prose or mutates Desktop chrome.
+  - Delegated narrow-screen sizing purely to per-client `@media (max-width: 560px)` CSS in [src/surface-styles.ts](src/surface-styles.ts) (`max-width: 100% !important` on `.sf-md` and `agy.dock.center`, `min-width: 0; max-width: 100%; box-sizing: border-box` on messages/tools/traces/cards, and hiding `agy.dock.lift` on phones), verified visually via `tern shot` at `390x844` (mobile) and `1200x760` (desktop) with zero clipping or control overlap.
+
 ## [2.2.2] - 2026-12-05
 
 ### Added
