@@ -3928,7 +3928,6 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const activeTools = activeToolSteps();
     const sessionProcs = liveProcesses.filter(proc => proc.category !== 'mcp');
     const rowsNow = viewportRows();
-    const colsNow = viewportCols();
     // Keep composer bar & chrome structurally stable across desktop/mobile resizes; CSS @media handles narrow phones.
     const showComposerBar = rowsNow >= 12;
     const startupBusy = agentConnecting || startupSyncingConfig || Boolean(sessionOperation);
@@ -4682,7 +4681,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
               title="Usage & Quota (/usage)"
               onClick={() => { if (agent && !disconnected && !permission) openPanel({ kind: 'report', report: 'usage' }); }} />}
             <seg key="account" side="right" priority={8} icon="user"
-              text={metadata.tier && colsNow >= 96 ? metadata.tier.name : 'Account'}
+              text={metadata.tier ? metadata.tier.name : 'Account'}
               hovercard={cachedHoverKv(
                 'seg-account',
                 `${disconnected ? 1 : agent ? 2 : 0}|${metadata.tier?.name ?? ''}`,

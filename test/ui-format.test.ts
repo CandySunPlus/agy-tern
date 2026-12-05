@@ -346,9 +346,25 @@ describe('ui formatting helpers', () => {
       hasHud: false,
     });
     expect(wide.panelSize).toBe('lg');
-    expect(wide.proseMaxW).toBe('116ch');
+    expect(wide.proseMaxW).toBe('92ch');
     expect(wide.showKeyLegend).toBe(true);
     expect(wide.scrollMaxH).toBe('43lines');
+
+    // Narrow mobile viewer (42x38) must keep shared TSP prose/modal/welcome layout identical to Desktop
+    // so attaching Tern Mobile never shrinks or flickers Desktop; CSS @media adapts each client viewport.
+    const mobileRemote = computeResponsiveLayout(42, 38, {
+      userComposerLines: 6,
+      userShowKeyLegend: true,
+      hasPermission: false,
+      hasSuggestionsOrAt: false,
+      queuedCount: 0,
+      hasAttachments: false,
+      hasImageAttachments: false,
+      hasHud: false,
+    });
+    expect(mobileRemote.proseMaxW).toBe(wide.proseMaxW);
+    expect(mobileRemote.panelSize).toBe('lg');
+    expect(mobileRemote.compactEmpty).toBe(false);
 
     const smallSplit = computeResponsiveLayout(58, 16, {
       userComposerLines: 10,
@@ -361,7 +377,7 @@ describe('ui formatting helpers', () => {
       hasHud: true,
     });
     expect(smallSplit.panelSize).toBe('full');
-    expect(smallSplit.proseMaxW).toBe('46ch');
+    expect(smallSplit.proseMaxW).toBe('92ch');
     expect(smallSplit.composerMaxLines).toBe(4);
     expect(smallSplit.dockPopupMaxLines).toBe(3);
     expect(smallSplit.showKeyLegend).toBe(false);
