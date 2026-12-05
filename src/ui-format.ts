@@ -474,7 +474,10 @@ export function summarizeToolCall(
   const lightweight = (name === 'read' || name === 'search' || name === 'think' || call.kind === 'read' || call.kind === 'search') &&
     !hasDiff && !failed && !hasContent && !hasOutput;
 
-  const rawTitle = (call.title ?? call.toolCallId).trim();
+  const rawTitle = (call.title ?? call.toolCallId).trim().replace(
+    /(?:\.\.\/){3,}[^\s)]+/g,
+    match => formatPathLabel(match, cwd),
+  );
   const isExecute = name === 'bash' || call.kind === 'execute';
   let title = compactToolHeaderText(rawTitle, 72);
   if (isExecute && (rawTitle.includes('\n') || rawTitle.length > 88 || (target && compactToolHeaderText(rawTitle, 88) === target))) {

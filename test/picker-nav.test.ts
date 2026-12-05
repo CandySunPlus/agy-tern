@@ -4,10 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildPickerModel,
+  filterArtifactsList,
+  filterCodeSearchMatches,
   filterCommandsForTab,
+  filterHooksList,
   filterMcpServers,
   filterPluginsList,
   filterSessionRows,
+  filterSkillsList,
+  groupSelectConfigOptions,
   normalizeWorkspacePath,
   sessionRowMatchesQuery,
   stepPickerKey,
@@ -156,5 +161,42 @@ describe('picker navigation and filters', () => {
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
+  });
+
+  test('groups flat model config options into Orchestrator, Gemini, and Claude groups and filters skills/hooks/artifacts/codesearch', () => {
+    const grouped = groupSelectConfigOptions({
+      id: 'model',
+      name: 'Model',
+      category: 'model',
+      type: 'select',
+      currentValue: 'gemini-4-neon',
+      options: [
+        { value: 'gemini-4-neon', name: 'Gemini 4 Neon (High)' },
+        { value: 'orchestrator-neon', name: 'Orchestrator (Gemini 4 Neon)' },
+        { value: 'claude-opus-5-5', name: 'Claude Opus 5.5 (High)' },
+        { value: 'custom-local', name: 'Custom Local Model' },
+      ],
+    });
+    expect(grouped.map(g => g.label)).toEqual(['Gemini', 'Orchestrator', 'Claude', 'Other']);
+
+    expect(filterSkillsList([
+      { name: 'code-review', description: 'Review diff', scope: 'workspace', filePath: '/w/.agents/skills/code-review/SKILL.md' },
+      { name: 'tdd', description: 'Test first', scope: 'builtin', filePath: '/b/tdd/SKILL.md' },
+    ], 'workspace', 'diff').map(s => s.name)).toEqual(['code-review']);
+
+    expect(filterHooksList([
+      { id: 'h1', event: 'PreToolUse', matcher: 'Write', command: 'lint', scope: 'workspace', sourcePath: '/w/.agents/hooks.json' },
+      { id: 'h2', event: 'Stop', matcher: '*', command: 'notify', scope: 'plugin', sourcePath: '/p/hooks.json', pluginName: 'antislop' },
+    ], 'plugin', 'antislop').map(h => h.id)).toEqual(['h2']);
+
+    expect(filterArtifactsList([
+      { name: 'plan.md', path: '/b/plan.md', kind: 'markdown', sizeBytes: 120, updatedAtMs: 200 },
+      { name: 'shot.png', path: '/b/shot.png', kind: 'image', sizeBytes: 400, updatedAtMs: 100 },
+    ], 'docs', '').map(a => a.name)).toEqual(['plan.md']);
+
+    expect(filterCodeSearchMatches([
+      { id: 'a:1:1', path: 'src/a.ts', line: 1, col: 1, preview: 'export const alpha = 1;' },
+      { id: 'b:2:1', path: 'src/b.ts', line: 2, col: 1, preview: 'export const beta = 2;' },
+    ], 'alpha').map(m => m.path)).toEqual(['src/a.ts']);
   });
 });

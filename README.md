@@ -111,6 +111,8 @@ agy-tern                                          # Start a new interactive sess
 agy-tern -c                                       # Resume the latest session in this workspace
 agy-tern --cwd /path/to/repo --add-dir ../shared  # Workspace + extra context directories
 agy-tern --model gemini-4-hydrogen --thinking high --mode plan
+agy-tern -p "Summarize repo changes" --output-format json   # Headless print mode via official agy CLI
+agy-tern models                                   # Pass through official agy subcommands directly
 agy-tern --doctor                                 # Verify agy, tern, Bun, and clipboard setup
 ```
 
@@ -128,7 +130,8 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 - **Git Turn Checkpoints, Sticky Context Pins & Telemetry**: Automatically snapshots tracked files via lightweight `git write-tree` before each turn (without touching `git stash` or your git index) so `/rewind` previews diffs and safely rolls back a turn; pin recurring files across turns with `/pin-file`; answer choice-based follow-ups inline via `<questions>`; and view turn latency + context growth `<chart>` graphs inside `/context`.
 - **Parallel Git Worktrees, Mission Control Block, CLI Lenses & Carly**: Run `/worktree` to launch isolated parallel `agy-tern` agents in new Tern tabs or splits per branch; monitor every running or waiting pane from the persistent **Antigravity Mission Control** block (Desktop/Web/Mobile) or `agy-deck` widget; inspect `agy usage|conversations|mcp|plugin` via native Tern command lenses in regular shells; and orchestrate panes from Carly via `tern.carly.export`.
 - **Deep Tern Integration & Native Chat Mode**: Emits native Tern `chatPart`/`composerPart` semantic tags, `tool` metadata (`command` hover-copy, `access`, `intent`), `<agent>` cards for live subagents/swarms, `<tool status="ask">` approval styling, `send`/`sendable` atomic prompt submission (for Tern **Send Selection to Agent**, **Reply with Selection**, Carly, and Workplane), and `lightDismiss` on info modals. Opt into Tern's inline native chat mode (`--native-chat` or `/settings`) for live **Reader / Spine / Console** styles and **Fold Work**.
-- **Workspace Cockpit & Profiles**: Toggle `/follow` to auto-preview edited files and generated image artifacts in a Tern preview split, manage per-folder presets (model, effort, mode, `--add-dir`, and `AGY_ACCOUNT` hint) via `/profile`, fork any conversation from `/turns`, copy portable resume commands in `/sessions`, get 1-click **Compact** advice above 75% context usage, and toggle loopback `agy mic-serve` with `/mic`.
+- **Full `agy` CLI & ACP Parity (`Orchestrator`, `update_steps`, `autoReview`, `session/fork`)**: Supports grouped `/model` families (`All`, `Gemini`, `Orchestrator`, `Claude`), an interactive **Orchestrator Planner & Executor** configurator (`Alt+O`) synced atomically with official `~/.gemini/antigravity-cli/settings.json`, live subtask progress rendered as native `<checklist>` blocks from `update_steps` tool calls, `_meta.antigravity.autoReview` policy badges (`Auto-approved` / `Escalated`), `session/fork` (`/fork`), grouped consecutive subagent cards (`SubagentGroupCard`), standalone `agy` subcommand & headless `-p`/`--print` passthrough, and responsive 2-row mobile composer layout (`<= 560px`).
+- **Workspace Cockpit & Profiles**: Toggle `/follow` to auto-preview edited files and generated image artifacts in a Tern preview split, manage per-folder presets (model, effort, mode, `--add-dir`, and `AGY_ACCOUNT` hint) via `/profile`, fork any conversation from `/turns` or `/fork`, copy portable resume commands in `/sessions`, get 1-click **Compact** advice above 75% context usage, and toggle loopback `agy mic-serve` with `/mic`.
 - **Usage & Account Details (`/usage`, `/account`)**: View quota meters, reset countdowns, daily **Antigravity usage activity heatmap**, ACP context token metrics, and the **`Details`** tab (tier, auth boundary, sign-in method, active session runtime, model/thinking/mode, capabilities, and remaining context tokens).
 - **One-Time Safety Approvals**: Tool permission requests show diffs and commands inline. Use `Tab`, `Ctrl+Y` (allow once), and `Ctrl+N` (deny); `Enter` never approves a tool call.
 
@@ -138,6 +141,8 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 | Flag / Command | Description |
 | --- | --- |
 | `update [--check] [--force] [--version TAG]` | Check or install the latest verified release from GitHub Releases |
+| `models \| usage \| changelog \| mcp \| plugin \| plugins \| conversations \| remote-control \| agents \| mic-serve \| acp \| install` | Pass standalone `agy` subcommands directly through to the official CLI |
+| `-p`, `--print`, `--prompt`, `--output-format`, `--input-format`, `--json-schema`, `--settings`, `--remote-agent` | Execute headless/print or remote-agent modes via the official `agy` CLI |
 | `--cwd <dir>` | Set primary workspace directory |
 | `--add-dir <dir>` | Attach an additional workspace root (repeatable; forwarded to `agy` and indexed for `@file`) |
 | `--agent <name>` | Select configured custom `agy` agent profile |
@@ -145,6 +150,8 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 | `--mode <id\|name>` | Apply initial ACP `mode` session option once connected |
 | `--thinking`, `--effort <level>` | Apply initial ACP reasoning effort option |
 | `--append-system-prompt <text>` | Append instructions via ACP session metadata when advertised |
+| `--sandbox` / `--log-file <path>` | Request official ACP terminal sandbox containment (enabled by default) or override ACP log path |
+| `--project <id>` / `--new-project` / `--remote-control` | Forward official Antigravity project selection and Remote Control startup options |
 | `--max-fps <5-60>` | Cap streaming frame rate (default `25`; lower values like `15` save CPU/battery) |
 | `--motion <auto\|full\|reduced>` | Override animation preference (`reduced` limits cadence to <=12 FPS) |
 | `--native-chat` / `--screen` | Launch in Tern inline native chat mode (Reader/Spine/Console, Fold Work) or dedicated full-screen mode |
@@ -164,7 +171,7 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 **Keyboard Controls**:
 - **Send / Queue / `@` Attachments**: `Enter` sends (or queues follow-up prompts while busy); `Shift+Enter` inserts a newline; in `@` autocomplete press `Tab` on a directory to drill into its contents (auto-quoting folders with spaces as `@"..."`), `Enter` to attach, and search case-insensitively by middle words, multi-word tokens, or fuzzy subsequences.
 - **Composer Editing**: `Ctrl+A` / `Ctrl+E` (line start/end, or toggle `Ctrl+A` select-all in `/settings`; `Meta+A` always selects all), `Ctrl+Left`/`Right` or `Alt+B`/`F` (word jump), `Up`/`Down` (wrapped lines or prompt history `History i/N`), `Ctrl+W`/`U`/`K`, `Ctrl+Z` (undo).
-- **Quick Panels & Session Tabs**: `Ctrl+K` opens the command palette, `Ctrl+Tab` / `Alt+1..6` switch between open session tabs (tab strip toggleable in `/settings`), and `/keys` shows the full shortcut reference.
+- **Quick Panels & Session Tabs**: `Ctrl+K` opens the command palette, `Shift+Tab` cycles session mode (`default` / `plan` / `auto-edit`), `Ctrl+O` toggles thought/tool card folds across the transcript, `Ctrl+R` opens `/artifact` session files, `Ctrl+D` exits cleanly on an empty draft, `Ctrl+Tab` / `Alt+1..6` switch between open session tabs (tab strip toggleable in `/settings`), and `/keys` shows the full shortcut reference.
 - **Modals & Turns**: `Esc` closes overlays without cancelling a running turn; during an active turn with no modal open, `Esc` cancels the turn; pressing `Esc` twice on an empty idle draft opens `/turns`. `Ctrl+Q` quits cleanly.
 - **Transcript & Inspector**: `PgUp` / `PgDn`, `Ctrl+Home` / `Ctrl+End` (top/bottom), `Ctrl+Shift+Z` / `Alt+Up` (jump to start of latest reply), `Ctrl+Up`/`Ctrl+Down` (jump user turns), or mouse wheel / scrollbar drag scroll history; inside `InspectOverlay`, use `Up`/`Down`/`PgUp`/`PgDn`/`Home`/`End` to scroll, `c` to copy, `l` to toggle diff layout, `a` to attach, `s` to open in Tern split, and `u`/`Backspace` to go up a directory.
 
@@ -173,6 +180,7 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 | Command | Behavior |
 | --- | --- |
 | `/sessions`, `/conversations`, `/resume`, `/switch` | Browse `This folder`, `All workspaces`, and `Local named` sessions; search chat text; load, fast-resume, rename, close, copy resume cmd, or check/compact storage |
+| `/fork` | Fork the active conversation cleanly via native ACP `session/fork` (with prompt fallback when unadvertised) |
 | `/turns`, `/outline` | Browse conversation turns, filter pinned turns, reuse prompts, fork a new session from any turn, or jump directly |
 | `/doc [path]` | Open a Markdown file or the latest assistant reply in interactive `<doc>` review with margin comments |
 | `/worktree [new <branch>\|remove <path>]` | Manage sibling git worktrees and launch parallel `agy-tern` panes in new Tern tabs or splits |
@@ -183,21 +191,24 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 | `/mic [start\|stop\|status]` | Manage loopback-only official `agy mic-serve` daemon (`127.0.0.1:4713`) |
 | `/queue` | Inspect, reorder (`Move up`/`Move down`), edit in draft, or drop queued follow-up prompts |
 | `/usage`, `/quota` | Official `/usage` quota table, ACP context telemetry, and **`Details`** account/runtime view |
-| `/model [id\|name]` | Switch active ACP model |
-| `/settings`, `/config` | Open 4-page `<prefs>` modal persisted in `$XDG_STATE_HOME/agy-tern/prefs.json` |
+| `/model [id\|name [<prompt>]]` | Switch active ACP model (`Alt+O` configures Orchestrator Planner & Executor) or run a one-shot prompt under a temporary model |
+| `/settings`, `/theme`, `/statusline`, `/config` | Open 4-page `<prefs>` modal persisted in `$XDG_STATE_HOME/agy-tern/prefs.json` |
 | `/find [query]`, `/search [query]` | Search transcript messages, thoughts, tools, diffs, plans, and notices |
+| `/codesearch [query]`, `/cs [query]` | Search workspace & `--add-dir` source code cleanly with click-to-inspect or Tern split jump |
 | `/changes`, `/diff` | Inspect session edits and workspace `git status` diffs; stage, unstage, discard (confirmed), copy diff, or open in `Tern split` |
 | `/commits`, `/heatmap` | View GitHub-style daily commit contribution heatmap, streak stats, and inspect recent commit patches |
 | `/tasks`, `/running`, `/ps` | Inspect live child processes and tool activity, view live streaming command output (`Enter`), or kill running processes |
 | `/templates [query]` | Save, search, insert, or delete workspace prompt templates |
-| `/mcp`, `/plugins` (`/plugin`), `/agents` | Manage `agy` MCP servers (with `Reload MCP` + `--env`/`--header`), plugins/skills (`Import`, `Validate`, OAuth account handoff), and agents |
-| `/context` (`/ctx`, `/status`), `/effort`, `/mode` | Inspect context window & `AGY_CLI_AUTO_COMPACT_OVERRIDE` breakdown, or switch thinking effort and execution mode directly |
+| `/mcp`, `/plugins` (`/plugin`), `/skills`, `/hooks`, `/agents` | Manage `agy` MCP servers, plugins, progressive-disclosure `SKILL.md` skills across all scopes, lifecycle `hooks.json` rules, and agent profiles |
+| `/artifact`, `/artifacts`, `/open [path]`, `/add-dir <dir>` | Browse conversation brain artifacts, inspect workspace files safely in modal/split, or attach additional runtime workspace roots |
+| `/btw <question>`, `/copy [n\|btw]` | Ask side questions in an isolated overlay or copy the latest assistant reply / `/btw` answer |
+| `/context` (`/ctx`, `/status`), `/effort`, `/thinking [on\|off]`, `/mode` | Inspect context usage, adjust thinking effort or toggle live thinking display, and switch session modes |
 | `/remote-control` (`/rc`), `/agy` (`/official`) | Manage the official `agy remote-control` daemon or hand off temporarily to the official `agy` CLI (and auto-return on exit) |
-| `/new` (`/clear`), `/rename [name]` | Start a new session or set a local display label |
+| `/new` (`/clear`), `/rename [name]`, `/title [name]` | Start a new session or set a local display label |
 | `/export [file.md\|json]` | Export transcript as Markdown or JSON inside the workspace |
-| `/expand`, `/collapse` | Expand or collapse all thought and tool cards |
+| `/expand`, `/collapse` | Expand or collapse all thought, subagent group, and tool cards (`Ctrl+O`) |
 | `/paste-image`, `/clip` | Attach clipboard image (`Ctrl+V` / `Alt+V`) |
-| `/credits`, `/changelog`, `/account`, `/permissions`, `/help`, `/quit` | Official reports, sign-in/switch flow, capability audit, command catalog, exit |
+| `/credits`, `/changelog`, `/account`, `/logout`, `/permissions`, `/help`, `/quit` | Official reports, sign-in/switch/logout flow, capability audit, command catalog, exit |
 
 </details>
 

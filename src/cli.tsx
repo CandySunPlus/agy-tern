@@ -150,6 +150,28 @@ async function main(): Promise<void> {
   const executable = Bun.which(parsed.agy ?? 'agy');
   if (!executable) throw new Error('Official agy executable not found. Install Antigravity CLI or pass --agy /path/to/agy.');
 
+  const runOfficialAgyInteractive = async (args: readonly string[]): Promise<number> => {
+    const child = spawn(executable, [...args], { cwd: parsed.cwd, stdio: 'inherit' });
+    const forwardInterrupt = (): void => { child.kill('SIGINT'); };
+    const forwardTerminate = (): void => { child.kill('SIGTERM'); };
+    process.on('SIGINT', forwardInterrupt);
+    process.on('SIGTERM', forwardTerminate);
+    try {
+      const done = Promise.withResolvers<number>();
+      child.once('error', done.reject);
+      child.once('exit', (code, signal) => done.resolve(code ?? (signal === 'SIGINT' ? 130 : 1)));
+      return await done.promise;
+    } finally {
+      process.off('SIGINT', forwardInterrupt);
+      process.off('SIGTERM', forwardTerminate);
+    }
+  };
+
+  if (parsed.passthroughAgyArgs) {
+    process.exitCode = await runOfficialAgyInteractive(parsed.passthroughAgyArgs);
+    return;
+  }
+
   if (parsed.doctor) {
     const ternPath = Bun.which('tern');
     const [result, agyVersion, ternVersion] = await Promise.all([
@@ -232,6 +254,7 @@ async function main(): Promise<void> {
       ...(effectiveParsed.additionalDirectories.length ? { additionalDirectories: effectiveParsed.additionalDirectories } : {}),
       ...(effectiveParsed.agentName ? { agentName: effectiveParsed.agentName } : {}),
       ...(effectiveParsed.appendSystemPrompt !== undefined ? { appendSystemPrompt: effectiveParsed.appendSystemPrompt } : {}),
+      ...(effectiveParsed.logFile ? { logFile: effectiveParsed.logFile } : {}),
       ...(Object.keys(initialConfig).length ? { initialConfig } : {}),
     }, launch);
     if (result.kind === 'unavailable') break;
@@ -244,20 +267,7 @@ async function main(): Promise<void> {
         ...(result.previousSessionId ? ['--conversation', result.previousSessionId] : []),
       ];
       console.error(`\n[agy-tern] ${result.reason}. Exit official agy (/exit or Ctrl+C) to return to agy-tern.\n`);
-      const child = spawn(executable, handoffArgs, { cwd: parsed.cwd, stdio: 'inherit' });
-      const forwardInterrupt = (): void => { child.kill('SIGINT'); };
-      const forwardTerminate = (): void => { child.kill('SIGTERM'); };
-      process.on('SIGINT', forwardInterrupt);
-      process.on('SIGTERM', forwardTerminate);
-      try {
-        const done = Promise.withResolvers<number | null>();
-        child.once('error', done.reject);
-        child.once('exit', code => done.resolve(code));
-        await done.promise;
-      } finally {
-        process.off('SIGINT', forwardInterrupt);
-        process.off('SIGTERM', forwardTerminate);
-      }
+      await runOfficialAgyInteractive(handoffArgs);
       process.exitCode = undefined;
       launch = {
         draft: result.draft,
@@ -292,20 +302,7 @@ async function main(): Promise<void> {
   }
 
   console.error('Tern Surface Protocol unavailable; opening the official agy UI.');
-  const child = spawn(executable, buildFallbackAgyArgs(parsed), { cwd: parsed.cwd, stdio: 'inherit' });
-  const forwardInterrupt = (): void => { child.kill('SIGINT'); };
-  const forwardTerminate = (): void => { child.kill('SIGTERM'); };
-  process.on('SIGINT', forwardInterrupt);
-  process.on('SIGTERM', forwardTerminate);
-  try {
-    const completion = Promise.withResolvers<number>();
-    child.once('error', completion.reject);
-    child.once('exit', (code, signal) => completion.resolve(code ?? (signal === 'SIGINT' ? 130 : 1)));
-    process.exitCode = await completion.promise;
-  } finally {
-    process.off('SIGINT', forwardInterrupt);
-    process.off('SIGTERM', forwardTerminate);
-  }
+  process.exitCode = await runOfficialAgyInteractive(buildFallbackAgyArgs(parsed));
 }
 
 main().catch(error => {

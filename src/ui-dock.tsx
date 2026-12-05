@@ -2,12 +2,12 @@
 import type { JSX, NodeJson } from '@stencil-hq/tern';
 import type { PermissionOption, ToolCallUpdate } from '@agentclientprotocol/sdk';
 import type { AgentMetadata, AgentSession, PermissionPrompt } from './contracts';
-import type { TranscriptEntry } from './model';
+import { extractAutoReviewMeta, type TranscriptEntry } from './model';
 import type { DiffMode } from './prefs';
 import type { QueuedPrompt } from './session-state';
 import type { LiveProcessInfo } from './task-monitor';
 import type { ResponsiveLayout, ToolSummary } from './ui-format';
-import { ToolBody, type InspectTarget } from './transcript-view';
+import { mapPlanStatusToChecklist, ToolBody, type InspectTarget } from './transcript-view';
 
 export interface WelcomeEmptyStateProps {
   readonly useNativeChat: boolean;
@@ -172,7 +172,7 @@ export function WorkingHudRow(props: WorkingHudRowProps): JSX.Element {
         note={`${props.planSummary.done}/${props.planSummary.total}`}
         phases={[{ title: 'Tasks', items: props.activePlan.entries.map((item, index) => ({
           id: String(index), text: item.content,
-          status: item.status === 'in_progress' ? 'active' : item.status === 'completed' ? 'done' : 'pending',
+          status: mapPlanStatusToChecklist(item.status),
         })) }]} />}
     </row>
     {!props.showComposerBar && props.contextUsage && <meter key="context" style="bar" size="sm"
@@ -205,12 +205,18 @@ export interface ApprovalToolCardProps {
 }
 
 export function ApprovalToolCard(props: ApprovalToolCardProps): JSX.Element {
+  const autoReview = extractAutoReviewMeta(props.permission.request._meta ?? props.approvalCall._meta);
+  const escalationDetail = autoReview?.trigger || autoReview?.reason;
   return <tool key={`approval-${props.permission.id}`}
     title={props.approvalSummary.title}
     name={props.approvalSummary.name}
     target={props.approvalSummary.target}
     targetKind={props.approvalSummary.targetKind}
-    status="ask" note="Approval required">
+    status="ask" note={autoReview?.escalated ? 'Escalated by auto-review' : 'Approval required'}>
+    {(autoReview?.escalated || escalationDetail) && <row key="autoreview-info" gap="xs" align="center" wrap>
+      <badge tone="warning">Escalated</badge>
+      {escalationDetail && <text wrap="word"><span s="muted">{escalationDetail}</span></text>}
+    </row>}
     <text>Choose a one-time permission for this tool. Tab selects a choice; Ctrl+Y allows, Ctrl+N denies. Enter never approves.</text>
     <scroll bar="always" max={{ h: props.layout.approvalBodyMaxH }}>
       <ToolBody call={props.approvalCall} cwd={props.cwd} showRawInput={props.approvalSummary.showRawInput}

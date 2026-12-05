@@ -1,9 +1,31 @@
 /** @jsxImportSource @stencil-hq/tern */
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 import { connect, type DiffHunk, type EditEvent, type JSX, type Renderable, type SendEvent, type Session, type Surface, type Tone } from '@stencil-hq/tern';
 import type { AuthMethodTerminal, SessionConfigOption, SessionInfo } from '@agentclientprotocol/sdk';
 import { connectAgent } from './agent';
+import {
+  buildOrchestratorChoices,
+  discoverAgyHooks,
+  discoverAgySkills,
+  formatOrchestratorModelLabel,
+  formatOrchestratorSummary,
+  isOrchestratorModelId,
+  listSessionArtifacts,
+  parseModelLabelAndEffort,
+  readAgySettings,
+  searchWorkspaceCode,
+  updateAgySettings,
+  type AgyHookEntry,
+  type AgySettingsSnapshot,
+  type AgySkillEntry,
+  type CodeSearchMatch,
+  type OrchestratorSettings,
+  type SessionArtifactEntry,
+} from './agy-settings';
 import { terminalLoginProblem, type AgentAuthentication, type AgentMetadata, type AgentOptions, type AgentSession, type ConnectionStage, type ElicitationPrompt, type PermissionPrompt, type ResourceAttachment } from './contracts';
 import {
   createFollowUpSessionState,
@@ -161,13 +183,17 @@ import {
 } from './ui-format';
 import {
   filterAgentsList,
+  filterArtifactsList,
   filterCommandsForTab,
   filterFindMatches,
+  filterHooksList,
   filterMcpServers,
   filterPluginsList,
   filterSessionRows,
+  filterSkillsList,
   filterTemplatesList,
   groupSelectConfigOptions,
+  normalizeWorkspacePath,
   stepPickerKey,
 } from './picker-nav';
 import {
@@ -182,6 +208,7 @@ import {
   copyToClipboard,
   Entry,
   hoverKv,
+  SubagentGroupCard,
   ToolBody,
   type EntryCallbacks,
   type InspectTarget,
@@ -211,7 +238,7 @@ import {
   WelcomeEmptyState,
   WorkingHudRow,
 } from './ui-dock';
-import { countActiveSubagents } from './subagents';
+import { countActiveSubagents, groupTranscriptEntries } from './subagents';
 import { WorkspaceProfilesStore, type WorkspaceProfile } from './workspace-profiles';
 
 export interface ChatLaunchState {
@@ -400,6 +427,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   const checkpointDiffCache = new Map<string, { status: 'loading' | 'ready'; summary?: CheckpointDiffSummary; error?: string }>();
   const inlineQuestionAnswers = new Map<string, Record<string, string | readonly string[]>>();
   const loadedPrefs = prefsStore.loadSync();
+  let agySettings: AgySettingsSnapshot = readAgySettings();
   let userPrefs: UserPrefs = {
     ...loadedPrefs,
     ...(launch?.maxFps !== undefined ? { maxFps: launch.maxFps } : {}),
@@ -409,6 +437,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   let prefsFocus: string | undefined;
   let updateStatus: UpdateStatusState | undefined;
   let settingsChildPanel = false;
+  let orchestratorFromSettings = false;
   let pickerTab = 'all';
   let pickerSelected = '';
   let usageTab = 'overview';
@@ -430,6 +459,17 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   let mcpServers: McpServerEntry[] = [];
   let pluginsList: PluginEntry[] = [];
   let agentsList: AgentEntry[] = [];
+  let skillsList: AgySkillEntry[] = [];
+  let hooksList: AgyHookEntry[] = [];
+  let artifactsList: SessionArtifactEntry[] = [];
+  let codeSearchMatches: CodeSearchMatch[] = [];
+  let codeSearchLoading = false;
+  let codeSearchAbort: AbortController | undefined;
+  let codeSearchTimer: NodeJS.Timeout | undefined;
+  let activeAdditionalDirs: string[] = [...(options.additionalDirectories ?? [])];
+  let lastBtwAnswer = '';
+  let btwAbort: AbortController | undefined;
+  let oneShotRestoreModel: { configId: string; previousValue: string } | undefined;
   let remoteControlStatus: RemoteControlStatus | undefined;
   let remoteControlLoading = false;
   let extLoading = false;
@@ -813,6 +853,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     pathPresenceCache.clear();
     reportAbort?.abort();
     extAbort?.abort();
+    codeSearchAbort?.abort();
+    btwAbort?.abort();
+    clearTimeout(codeSearchTimer);
+    codeSearchTimer = undefined;
     clearPermissions();
     clearElicitations();
     controller.abort();
@@ -1215,7 +1259,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     try {
       const info = statSync(abs);
       if (info.isDirectory()) {
-        void listDirectoryEntriesPreview(options.cwd, abs, 120, options.additionalDirectories).then(pv => {
+        void listDirectoryEntriesPreview(options.cwd, abs, 120, activeAdditionalDirs).then(pv => {
           if (!quitting) openInspect(pv.path, { type: 'dir', preview: pv }, pv.path);
         }).catch(err => {
           if (!quitting) showToast('Cannot inspect directory', err instanceof Error ? err.message : label);
@@ -1229,7 +1273,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       openInspect(basename(label), { type: 'image-path', path: abs }, subtitle);
       return;
     }
-    void readWorkspaceTextPreview(options.cwd, abs, 64 * 1024, options.additionalDirectories).then(pv => {
+    void readWorkspaceTextPreview(options.cwd, abs, 64 * 1024, activeAdditionalDirs).then(pv => {
       if (!quitting) openInspect(basename(label), { type: 'file', path: pv.path, content: pv.text, truncated: pv.truncated }, subtitle);
     }).catch(err => {
       if (!quitting) showToast('Cannot open file', err instanceof Error ? err.message : label);
@@ -1245,6 +1289,11 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     if (current.kind === 'plugin-install' || current.kind === 'plugin-import') return { kind: 'plugins' };
     if (current.kind === 'worktree-new') return { kind: 'worktrees' };
     if (current.kind === 'account-switch') return { kind: 'account' };
+    if (current.kind === 'orchestrator') {
+      if (orchestratorFromSettings) return { kind: 'settings' };
+      const mOpt = modelOption(metadata.configOptions);
+      return mOpt ? { kind: 'config', id: mOpt.id } : { kind: 'settings' };
+    }
     if ((current.kind === 'permissions' || current.kind === 'account' || current.kind === 'config') && settingsChildPanel) {
       return { kind: 'settings' };
     }
@@ -1255,6 +1304,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     if (authBusy) return;
     reportAbort?.abort();
     extAbort?.abort();
+    codeSearchAbort?.abort();
+    btwAbort?.abort();
+    clearTimeout(codeSearchTimer);
+    codeSearchTimer = undefined;
     if (panel?.kind === 'inspect' && inspectReturnPanel) {
       const back = inspectReturnPanel;
       inspectReturnPanel = undefined;
@@ -1781,6 +1834,396 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     }
   }
 
+  function inspectExternalAgyFile(title: string, rawPath: string): void {
+    if (permissions.length || quitting || !rawPath) return;
+    const abs = normalizeWorkspacePath(resolve(options.cwd, rawPath));
+    const baseName = basename(abs).toLowerCase();
+    if (/oauth|credential|secret|token|keyring|\.pem$|\.key$/.test(baseName) || abs.endsWith('.env')) {
+      showToast('Access blocked', 'Refusing to read potential secret/credential files');
+      return;
+    }
+    const home = homedir();
+    const allowedRoots = [
+      options.cwd,
+      ...activeAdditionalDirs,
+      join(home, '.gemini', 'antigravity-cli'),
+      join(home, '.gemini', 'config'),
+      join(home, '.skills-library'),
+    ].map(normalizeWorkspacePath);
+    const allowed = allowedRoots.some(root => abs === root || abs.startsWith(`${root}/`));
+    if (!allowed) {
+      openInspectFile(rawPath);
+      return;
+    }
+    void readFile(abs, 'utf8').then(content => {
+      if (quitting) return;
+      const truncated = content.length > 64 * 1024;
+      openInspect(title, {
+        type: 'file',
+        path: formatPathLabel(abs, options.cwd),
+        content: truncated ? content.slice(0, 64 * 1024) : content,
+        ...(truncated ? { truncated: true } : {}),
+      }, formatPathLabel(abs, options.cwd));
+    }).catch(err => {
+      if (!quitting) showToast('Cannot inspect file', err instanceof Error ? err.message : rawPath);
+    });
+  }
+
+  function openArtifactItem(artifact: SessionArtifactEntry): void {
+    if (permissions.length || quitting) return;
+    if (artifact.kind === 'image') {
+      openInspect(artifact.name, { type: 'image-path', path: artifact.path }, formatPathLabel(artifact.path, options.cwd));
+      return;
+    }
+    if (artifact.kind === 'markdown') {
+      void readFile(artifact.path, 'utf8').then(text => {
+        if (!quitting) openDocReview(artifact.name, text.slice(0, 128 * 1024), artifact.path);
+      }).catch(err => {
+        if (!quitting) showToast('Cannot open artifact', err instanceof Error ? err.message : artifact.name);
+      });
+      return;
+    }
+    inspectExternalAgyFile(artifact.name, artifact.path);
+  }
+
+  function refreshSkills(): void {
+    if (quitting) return;
+    extLoading = true;
+    panelError = '';
+    render();
+    void discoverAgySkills(options.cwd, activeAdditionalDirs).then(rows => {
+      if (!quitting) skillsList = rows;
+    }).catch(err => {
+      if (!quitting) panelError = err instanceof Error ? err.message : String(err);
+    }).finally(() => {
+      if (!quitting) { extLoading = false; render(); }
+    });
+  }
+
+  function refreshHooks(): void {
+    if (quitting) return;
+    extLoading = true;
+    panelError = '';
+    render();
+    void discoverAgyHooks(options.cwd, activeAdditionalDirs).then(rows => {
+      if (!quitting) hooksList = rows;
+    }).catch(err => {
+      if (!quitting) panelError = err instanceof Error ? err.message : String(err);
+    }).finally(() => {
+      if (!quitting) { extLoading = false; render(); }
+    });
+  }
+
+  function refreshArtifacts(): void {
+    if (quitting) return;
+    extLoading = true;
+    panelError = '';
+    render();
+    void listSessionArtifacts(stateManager.activeSessionId).then(rows => {
+      if (!quitting) artifactsList = rows;
+    }).catch(err => {
+      if (!quitting) panelError = err instanceof Error ? err.message : String(err);
+    }).finally(() => {
+      if (!quitting) { extLoading = false; render(); }
+    });
+  }
+
+  function runCodeSearchNow(query: string): void {
+    codeSearchAbort?.abort();
+    clearTimeout(codeSearchTimer);
+    codeSearchTimer = undefined;
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      codeSearchMatches = [];
+      codeSearchLoading = false;
+      panelError = '';
+      render();
+      return;
+    }
+    const req = new AbortController();
+    codeSearchAbort = req;
+    codeSearchLoading = true;
+    panelError = '';
+    render();
+    const combinedSignal = signal ? AbortSignal.any([signal, req.signal]) : req.signal;
+    void searchWorkspaceCode(options.cwd, trimmed, combinedSignal, activeAdditionalDirs).then(rows => {
+      if (!quitting && codeSearchAbort === req) codeSearchMatches = rows;
+    }).catch(err => {
+      if (!req.signal.aborted && !quitting && codeSearchAbort === req) {
+        panelError = err instanceof Error ? err.message : String(err);
+      }
+    }).finally(() => {
+      if (!quitting && codeSearchAbort === req) {
+        codeSearchLoading = false;
+        render();
+      }
+    });
+  }
+
+  function scheduleCodeSearch(query: string): void {
+    clearTimeout(codeSearchTimer);
+    if (query.trim().length < 2) {
+      runCodeSearchNow(query);
+      return;
+    }
+    codeSearchTimer = setTimeout(() => {
+      codeSearchTimer = undefined;
+      if (!quitting && panel?.kind === 'codesearch') runCodeSearchNow(query);
+    }, 180);
+  }
+
+  function updateOrchestratorSettings(next: OrchestratorSettings, activateOrchestrator = false): void {
+    try {
+      agySettings = updateAgySettings({ orchestrator: next });
+      showToast('Orchestrator settings saved', formatOrchestratorSummary(agySettings.orchestrator));
+    } catch (err) {
+      showToast('Could not save settings.json', err instanceof Error ? err.message : String(err));
+      return;
+    }
+    if (activateOrchestrator) {
+      const mOpt = modelOption(metadata.configOptions);
+      if (mOpt?.type === 'select') {
+        const vals = configValues(mOpt);
+        const target =
+          vals.find(v => v.value === 'gemini-pro-orchestrator-neon') ??
+          vals.find(v => isOrchestratorModelId(v.value) || isOrchestratorModelId(v.name));
+        if (target) {
+          closePanel();
+          if (mOpt.currentValue !== target.value) changeConfig(mOpt, target.value);
+          return;
+        }
+      }
+    }
+    render();
+  }
+
+  function forkActiveSession(optionalName?: string): void {
+    if (!agent?.capabilities.forkSession || !agent.forkSession) {
+      showToast('Fork unavailable', 'Active agy ACP server did not advertise session/fork');
+      return;
+    }
+    const sourceEntries = [...stateManager.getConversation().entries];
+    runSessionAction('Forking conversation', async connected => {
+      await persistActiveTranscript();
+      const forkedId = await connected.forkSession!();
+      if (quitting) return;
+      const forkedConv = stateManager.getConversation();
+      if (sourceEntries.length > 0 && forkedConv.entries.length === 0) {
+        forkedConv.restoreEntries(sourceEntries);
+      }
+      forkedConv.notice(`Forked conversation (${forkedId.slice(0, 8)}).`);
+      if (optionalName?.trim()) {
+        const cleanName = optionalName.trim().slice(0, 160);
+        await names.set(forkedId, cleanName);
+        localNames.set(forkedId, cleanName);
+      }
+      await persistActiveTranscript();
+      void startConfigSync(connected, false, true);
+      closePanel();
+      phase = 'Ready';
+      showToast(`Forked session ${forkedId.slice(0, 8)}`, optionalName?.trim() || 'Parallel ACP thread ready');
+      render();
+      surface?.scroll('main.conversation', 'end');
+    });
+  }
+
+  function stopBtwQuestion(): void {
+    btwAbort?.abort();
+    btwAbort = undefined;
+    if (panel?.kind === 'btw' && panel.loading) {
+      panel = { ...panel, loading: false, error: panel.error || 'Cancelled.' };
+      render();
+    }
+  }
+
+  function runBtwQuestion(rawQuestion: string): void {
+    const question = rawQuestion.trim();
+    if (!question) {
+      showToast('Usage: /btw <question>', 'Ask a quick side question without interrupting the main session');
+      return;
+    }
+    btwAbort?.abort();
+    const req = new AbortController();
+    btwAbort = req;
+    openPanel({ kind: 'btw', question, answer: '', loading: true });
+    const bin = options.executable ?? 'agy';
+    const child = spawn(bin, ['-p', '--disable-slash-commands', question], {
+      cwd: options.cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.setEncoding('utf8');
+    child.stdout?.on('data', (chunk: string) => { stdout += chunk; });
+    child.stderr?.setEncoding('utf8');
+    child.stderr?.on('data', (chunk: string) => { stderr += chunk; });
+    const timer = setTimeout(() => req.abort(), 90_000);
+    req.signal.addEventListener('abort', () => {
+      try { child.kill('SIGTERM'); } catch {}
+    }, { once: true });
+    child.once('error', err => {
+      clearTimeout(timer);
+      if (btwAbort !== req || quitting) return;
+      btwAbort = undefined;
+      if (panel?.kind === 'btw') {
+        panel = { ...panel, loading: false, error: err.message };
+        render();
+      }
+    });
+    child.once('close', code => {
+      clearTimeout(timer);
+      if (btwAbort !== req || quitting) return;
+      btwAbort = undefined;
+      const cleanAnswer = stdout.trim();
+      const cleanErr = stderr.trim();
+      if (cleanAnswer) lastBtwAnswer = cleanAnswer;
+      if (panel?.kind === 'btw') {
+        panel = {
+          ...panel,
+          loading: false,
+          answer: cleanAnswer,
+          ...(code !== 0 && !cleanAnswer ? { error: cleanErr || `agy -p exited with code ${code}` } : {}),
+        };
+        render();
+      }
+    });
+  }
+
+  function addExtraDirectory(rawPath: string): void {
+    const trimmed = rawPath.trim();
+    if (!trimmed) {
+      panelError = 'Enter a directory path to add.';
+      render();
+      return;
+    }
+    const resolvedDir = resolve(options.cwd, trimmed);
+    if (!statSync(resolvedDir, { throwIfNoEntry: false })?.isDirectory()) {
+      panelError = `Not a directory: ${trimmed}`;
+      render();
+      return;
+    }
+    const canonicalAdded = normalizeWorkspacePath(resolvedDir);
+    if (canonicalAdded === normalizeWorkspacePath(options.cwd) ||
+      activeAdditionalDirs.some(dir => normalizeWorkspacePath(dir) === canonicalAdded)) {
+      closePanel();
+      showToast('Directory already in workspace scope', formatPathLabel(resolvedDir, options.cwd));
+      return;
+    }
+    activeAdditionalDirs = [...activeAdditionalDirs, resolvedDir];
+    refreshWorkspaceFiles();
+    if (agent?.capabilities.additionalDirectories === false) {
+      closePanel();
+      showToast('Added local workspace root', formatPathLabel(resolvedDir, options.cwd));
+      return;
+    }
+    showToast('Adding workspace root & reloading ACP', formatPathLabel(resolvedDir, options.cwd));
+    reloadMcpSession();
+  }
+
+  function toggleThinkingVisibility(explicitArg?: string): void {
+    const arg = explicitArg?.trim().toLowerCase() ?? '';
+    let next: boolean;
+    if (arg === 'on' || arg === 'true' || arg === '1') next = true;
+    else if (arg === 'off' || arg === 'false' || arg === '0') next = false;
+    else if (!arg) next = !userPrefs.thoughtExpanded;
+    else {
+      showToast('Usage: /thinking [on|off]');
+      return;
+    }
+    const conv = stateManager.getConversation();
+    const st = stateManager.getActive();
+    for (const entry of conv.entries) {
+      if (entry.type === 'thought') st.thoughtFoldOverrides.set(entry.id, next);
+    }
+    updatePrefs({ thoughtExpanded: next });
+    try {
+      agySettings = updateAgySettings({ showThinking: next });
+    } catch {
+      // Ignore if ~/.gemini settings.json is unwritable; local pref still applies.
+    }
+    closePanel();
+    showToast(next ? 'Live thinking display: ON' : 'Live thinking display: OFF');
+  }
+
+  function toggleAllCardsFold(explicitExpand?: boolean): void {
+    const conv = stateManager.getConversation();
+    const st = stateManager.getActive();
+    const grouped = groupTranscriptEntries(conv.entries);
+    let expand = explicitExpand;
+    if (expand === undefined) {
+      const anyCollapsed = conv.entries.some(entry => {
+        if (entry.type === 'thought') return !(st.thoughtFoldOverrides.get(entry.id) ?? userPrefs.thoughtExpanded);
+        if (entry.type === 'tool' && !entry.promotedToPlan) {
+          return st.toolFoldOverrides.get(entry.id) ?? (userPrefs.toolDisplay !== 'expanded');
+        }
+        return false;
+      }) || grouped.some(item => {
+        if (item.kind !== 'subagent-group') return false;
+        const anyRunning = item.steps.some(s => s.call.status === 'in_progress' || s.call.status === 'pending');
+        return !(st.thoughtFoldOverrides.get(item.id) ?? (userPrefs.toolDisplay === 'expanded' || anyRunning));
+      });
+      expand = anyCollapsed;
+    }
+    for (const entry of conv.entries) {
+      if (entry.type === 'thought') st.thoughtFoldOverrides.set(entry.id, expand);
+      else if (entry.type === 'tool') st.toolFoldOverrides.set(entry.id, !expand);
+    }
+    for (const item of grouped) {
+      if (item.kind === 'subagent-group') st.thoughtFoldOverrides.set(item.id, expand);
+    }
+    closePanel();
+    showToast(expand ? 'Expanded all reasoning & tool cards' : 'Collapsed all reasoning & tool cards');
+  }
+
+  function cycleAgentModeShortcut(): void {
+    const option = modeOption();
+    if (!option || option.type !== 'select') {
+      showToast('Mode cycling unavailable', 'Current agy session did not advertise selectable modes');
+      return;
+    }
+    const values = configValues(option);
+    if (values.length < 2) {
+      showToast('Mode cycling unavailable', `Only one mode offered (${configLabel(option)})`);
+      return;
+    }
+    const idx = Math.max(0, values.findIndex(v => v.value === option.currentValue));
+    const next = values[(idx + 1) % values.length]!;
+    changeConfig(option, next.value);
+    showToast(`Mode: ${next.name}`);
+  }
+
+  function copyTranscriptReplyOrBtw(arg: string): void {
+    const trimmed = arg.trim().toLowerCase();
+    if (trimmed === 'btw') {
+      if (!lastBtwAnswer) {
+        showToast('No /btw answer yet', 'Ask a side question with `/btw <question>` first');
+        return;
+      }
+      void copyToClipboard(lastBtwAnswer).then(ok => {
+        if (!quitting) showToast(ok ? 'Copied /btw answer' : 'Clipboard unavailable', ok ? `${lastBtwAnswer.length} chars` : undefined);
+      });
+      return;
+    }
+    const nth = trimmed ? Number.parseInt(trimmed, 10) : 1;
+    if (!Number.isFinite(nth) || nth < 1) {
+      showToast('Usage: /copy [n|btw]');
+      return;
+    }
+    const replies = stateManager.getConversation().entries.filter(
+      (entry): entry is Extract<TranscriptEntry, { type: 'message' }> =>
+        entry.type === 'message' && entry.role === 'agent' && Boolean(entry.text.trim()),
+    );
+    const target = replies.at(-nth);
+    if (!target) {
+      showToast(nth === 1 ? 'No assistant reply yet' : `Only ${replies.length} assistant reply(ies) recorded`);
+      return;
+    }
+    void copyToClipboard(target.text).then(ok => {
+      if (!quitting) showToast(ok ? `Copied reply${nth > 1 ? ` #${nth} from latest` : ''}` : 'Clipboard unavailable', ok ? `${target.text.length} chars` : undefined);
+    });
+  }
+
   function forkConversationFromTurn(entryId: string, turnNumber: number): void {
     const forkPrompt = buildTurnForkPrompt(stateManager.getConversation().entries, entryId);
     if (!forkPrompt) {
@@ -2098,7 +2541,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
 
   function refreshWorkspaceFiles(): void {
     lastWorkspaceIndexAt = Date.now();
-    void listWorkspaceEntries(options.cwd, 2_400, options.additionalDirectories).then(entries => {
+    void listWorkspaceEntries(options.cwd, 2_400, activeAdditionalDirs).then(entries => {
       if (!quitting) { setWorkspaceEntries(entries); render(); }
     }).catch(() => {});
   }
@@ -2550,9 +2993,16 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     if (permissions.length || quitting) return;
     reportAbort?.abort();
     extAbort?.abort();
+    codeSearchAbort?.abort();
+    btwAbort?.abort();
+    clearTimeout(codeSearchTimer);
+    codeSearchTimer = undefined;
     const prevPanel = panel;
     if (next.kind === 'settings') {
       settingsChildPanel = false;
+      orchestratorFromSettings = false;
+    } else if (next.kind === 'orchestrator') {
+      orchestratorFromSettings = prevPanel?.kind === 'settings';
     } else if (prevPanel?.kind === 'settings' &&
       (next.kind === 'permissions' || next.kind === 'account' || next.kind === 'config')) {
       settingsChildPanel = true;
@@ -2581,11 +3031,13 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     render();
     const needsCustomFocus = next.kind === 'rename' || next.kind === 'template-save' ||
       next.kind === 'mcp-add' || next.kind === 'plugin-install' || next.kind === 'plugin-import' ||
-      next.kind === 'worktree-new' ||
+      next.kind === 'worktree-new' || next.kind === 'add-dir' ||
       (next.kind === 'config' && metadata.configOptions.find(candidate => candidate.id === next.id)?.type === 'boolean');
     const isPickerPanel = next.kind === 'commands' || next.kind === 'config' || next.kind === 'sessions' ||
-      next.kind === 'changes' || next.kind === 'find' || next.kind === 'turns' || next.kind === 'queue' ||
+      next.kind === 'changes' || next.kind === 'find' || next.kind === 'codesearch' ||
+      next.kind === 'turns' || next.kind === 'queue' ||
       next.kind === 'tasks' || next.kind === 'mcp' || next.kind === 'plugins' ||
+      next.kind === 'skills' || next.kind === 'hooks' || next.kind === 'artifacts' ||
       next.kind === 'agents' || next.kind === 'templates' || next.kind === 'worktrees' || next.kind === 'rewind';
     const followUpFocus = next.kind === 'followup' ? followUpFocusTarget(followUpState) : null;
     const targetFocus = next.kind === 'settings' ? 'layer.prefs'
@@ -2598,6 +3050,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     if (next.kind === 'commits') loadCommitHistory();
     if (next.kind === 'remote-control') loadRemoteControlStatus();
     if (next.kind === 'mcp' || next.kind === 'plugins' || next.kind === 'agents') loadExtensions(next.kind);
+    if (next.kind === 'skills') refreshSkills();
+    if (next.kind === 'hooks') refreshHooks();
+    if (next.kind === 'artifacts') refreshArtifacts();
+    if (next.kind === 'codesearch') runCodeSearchNow(panelDraft.text);
     if (next.kind === 'templates') loadTemplates();
     if (next.kind === 'worktrees') refreshWorktrees();
     if (next.kind === 'rewind') checkpointDiffCache.clear();
@@ -2739,6 +3195,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       const acceptsArgs = Boolean(command.hint) ||
         command.local === 'sessions' ||
         command.local === 'rename' ||
+        command.local === 'title' ||
         command.local === 'templates' ||
         command.local === 'help';
       if (args && !acceptsArgs) {
@@ -2758,15 +3215,61 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         case 'account':
         case 'login': openPanel({ kind: 'account' }); return;
         case 'switch-account': openPanel({ kind: 'account-switch' }); return;
-        case 'settings': openPanel({ kind: 'settings' }); return;
+        case 'logout': {
+          if (!agent || disconnected || !authentication.logout) {
+            openPanel({ kind: 'account' });
+            showToast('Logout unavailable', 'Connect an active agy ACP session with logout support first');
+            return;
+          }
+          openPanel({
+            kind: 'confirm',
+            title: 'Sign out of shared Antigravity credentials?',
+            detail: 'Logs out via ACP logout(). Because agy shares credentials across CLI and App, signing out affects all Antigravity surfaces.',
+            actionLabel: 'Sign out',
+            onConfirm: () => {
+              closePanel();
+              const active = agent;
+              if (!active) return;
+              void active.logout().then(() => {
+                if (quitting) return;
+                agent = undefined;
+                disconnected = true;
+                phase = 'Logged out';
+                openPanel({ kind: 'account' });
+                showToast('Signed out of Antigravity');
+              }).catch(err => {
+                if (!quitting) showToast('Logout failed', err instanceof Error ? err.message : String(err));
+              });
+            },
+          });
+          return;
+        }
+        case 'settings':
+          prefsPage = 'appearance';
+          openPanel({ kind: 'settings' });
+          return;
+        case 'statusline':
+          prefsPage = 'appearance';
+          openPanel({ kind: 'settings' });
+          prefsFocus = 'showKeyLegend';
+          render();
+          return;
         case 'permissions': openPanel({ kind: 'permissions' }); return;
         case 'changes': openPanel({ kind: 'changes' }); return;
         case 'commits': openPanel({ kind: 'commits' }); return;
         case 'tasks': openPanel({ kind: 'tasks' }); return;
         case 'paste-image': closePanel(); attachClipboardImage(); return;
+        case 'copy': copyTranscriptReplyOrBtw(args); return;
         case 'find':
           openPanel({ kind: 'find' });
           if (args) { panelDraft = { text: args, cursor: args.length }; render(); }
+          return;
+        case 'codesearch':
+          openPanel({ kind: 'codesearch' });
+          if (args) {
+            panelDraft = { text: args, cursor: args.length };
+            runCodeSearchNow(args);
+          }
           return;
         case 'turns':
           openPanel({ kind: 'turns' });
@@ -2781,32 +3284,82 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           return;
         }
         case 'expand':
-        case 'collapse': {
-          const expand = command.local === 'expand';
-          for (const entry of stateManager.getConversation().entries) {
-            if (entry.type === 'thought') st.thoughtFoldOverrides.set(entry.id, expand);
-            else if (entry.type === 'tool') st.toolFoldOverrides.set(entry.id, !expand);
-          }
-          closePanel();
-          showToast(expand ? 'Expanded all cards' : 'Collapsed all cards');
+          toggleAllCardsFold(true);
           return;
-        }
+        case 'collapse':
+          toggleAllCardsFold(false);
+          return;
+        case 'thinking':
+          toggleThinkingVisibility(args);
+          return;
         case 'sessions':
           openPanel({ kind: 'sessions' });
           if (args) { panelDraft = { text: args, cursor: args.length }; render(); }
+          return;
+        case 'fork':
+          forkActiveSession(args);
           return;
         case 'new': newConversation(); return;
         case 'rename':
           openPanel({ kind: 'rename', sessionId: stateManager.activeSessionId });
           if (args) { panelDraft = { text: args, cursor: args.length }; render(); }
           return;
+        case 'title': {
+          const trimmedTitle = args.trim();
+          const lower = trimmedTitle.toLowerCase();
+          if (lower === 'on' || lower === 'off') {
+            showToast('Terminal window title synced with Tern', 'Use `/title <name>` to label this conversation');
+            return;
+          }
+          openPanel({ kind: 'rename', sessionId: stateManager.activeSessionId });
+          if (trimmedTitle) { panelDraft = { text: trimmedTitle, cursor: trimmedTitle.length }; render(); }
+          return;
+        }
         case 'usage': openPanel({ kind: 'report', report: 'usage' }); return;
         case 'context': openPanel({ kind: 'context' }); return;
         case 'credits': openPanel({ kind: 'report', report: 'credits' }); return;
         case 'changelog': openPanel({ kind: 'report', report: 'changelog' }); return;
         case 'mcp': openPanel({ kind: 'mcp' }); return;
         case 'plugins': openPanel({ kind: 'plugins' }); return;
+        case 'skills': {
+          const trimmedSkill = args.trim();
+          if (trimmedSkill.toLowerCase() === 'reload') {
+            openPanel({ kind: 'skills' });
+            showToast('Reloading Agent Skills from disk...');
+            return;
+          }
+          openPanel({ kind: 'skills' });
+          if (trimmedSkill) { panelDraft = { text: trimmedSkill, cursor: trimmedSkill.length }; render(); }
+          return;
+        }
+        case 'hooks': openPanel({ kind: 'hooks' }); return;
+        case 'artifact':
+          openPanel({ kind: 'artifacts' });
+          if (args) { panelDraft = { text: args, cursor: args.length }; render(); }
+          return;
         case 'agents': openPanel({ kind: 'agents' }); return;
+        case 'add-dir':
+          if (args.trim()) {
+            addExtraDirectory(args);
+          } else {
+            openPanel({ kind: 'add-dir' });
+          }
+          return;
+        case 'open': {
+          const splitMode = /\s--split$/.test(args) || args.startsWith('--split ');
+          const targetPath = args.replace(/(?:^--split\s+|\s+--split$)/g, '').trim();
+          if (!targetPath) {
+            showToast('Usage: /open <path> [--split]');
+            return;
+          }
+          closePanel();
+          if (splitMode) openSplit(targetPath);
+          else openInspectFile(targetPath);
+          return;
+        }
+        case 'btw':
+          runBtwQuestion(args);
+          return;
         case 'remote-control': openPanel({ kind: 'remote-control' }); return;
         case 'follow': {
           const arg = args.trim().toLowerCase();
@@ -2958,6 +3511,11 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           if (args) { panelDraft = { text: args, cursor: args.length }; render(); }
           return;
         case 'model': {
+          const trimmedArgs = args.trim();
+          if (/^orchestrator(?:\s+(?:settings|config))?$/i.test(trimmedArgs)) {
+            openPanel({ kind: 'orchestrator' });
+            return;
+          }
           const option = modelOption(metadata.configOptions);
           if (!option) {
             prefsPage = 'session';
@@ -2965,12 +3523,57 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             showToast('Model selector unavailable', 'This agy session did not supply a model option');
             return;
           }
-          if (args) {
-            const value = configValues(option).find(value => value.value === args || value.name.toLowerCase() === args.toLowerCase());
+          if (trimmedArgs) {
+            const values = configValues(option);
+            const exact = values.find(value => value.value.toLowerCase() === trimmedArgs.toLowerCase() || value.name.toLowerCase() === trimmedArgs.toLowerCase());
+            if (exact) {
+              openPanel({ kind: 'config', id: option.id });
+              changeConfig(option, exact.value);
+              return;
+            }
+            const firstSpace = /\s/.exec(trimmedArgs);
+            if (firstSpace && agent && !disconnected && !busy && option.type === 'select') {
+              const sortedCandidates = [...values].sort((a, b) => Math.max(b.name.length, b.value.length) - Math.max(a.name.length, a.value.length));
+              let matchedModel: (typeof values)[number] | undefined;
+              let promptRemainder = '';
+              const lowerArgs = trimmedArgs.toLowerCase();
+              for (const candidate of sortedCandidates) {
+                for (const key of [candidate.value, candidate.name]) {
+                  const lowerKey = key.toLowerCase();
+                  if (lowerArgs.startsWith(lowerKey) && /\s/.test(trimmedArgs[lowerKey.length] ?? '')) {
+                    matchedModel = candidate;
+                    promptRemainder = trimmedArgs.slice(lowerKey.length).trim();
+                    break;
+                  }
+                }
+                if (matchedModel) break;
+              }
+              if (matchedModel && promptRemainder) {
+                const prevVal = String(option.currentValue);
+                const active = agent;
+                closePanel();
+                oneShotRestoreModel = prevVal !== matchedModel.value ? { configId: option.id, previousValue: prevVal } : undefined;
+                void (prevVal !== matchedModel.value
+                  ? active.setConfigOption(option.id, matchedModel.value).then(() => { metadata = active.metadata; })
+                  : Promise.resolve())
+                  .then(() => {
+                    if (quitting || disconnected) return;
+                    showToast(`Running one-shot prompt on ${matchedModel.name}`);
+                    submitPrompt(promptRemainder);
+                  })
+                  .catch(err => {
+                    oneShotRestoreModel = undefined;
+                    if (!quitting) showToast('One-shot /model failed', err instanceof Error ? err.message : String(err));
+                  });
+                return;
+              }
+            }
             openPanel({ kind: 'config', id: option.id });
-            if (value) changeConfig(option, value.value);
-            else { panelError = 'Choose one of the models supplied by this agy session.'; render(); }
-          } else openPanel({ kind: 'config', id: option.id });
+            panelError = 'Choose one of the models supplied by this agy session.';
+            render();
+          } else {
+            openPanel({ kind: 'config', id: option.id });
+          }
           return;
         }
       }
@@ -3025,8 +3628,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       if (quitting || disconnected) return;
       if (activeAgent.promptCapabilities?.embeddedContext && (attachedFilePaths.length || attachedDirPaths.length)) {
         const [fileLoaded, dirLoaded] = await Promise.all([
-          attachedFilePaths.length ? loadEmbeddedResourceAttachments(options.cwd, attachedFilePaths, 64 * 1024, options.additionalDirectories) : Promise.resolve({ resources: [], overflowPaths: [] }),
-          attachedDirPaths.length ? loadDirectorySummaryResources(options.cwd, attachedDirPaths, 80, options.additionalDirectories) : Promise.resolve([]),
+          attachedFilePaths.length ? loadEmbeddedResourceAttachments(options.cwd, attachedFilePaths, 64 * 1024, activeAdditionalDirs) : Promise.resolve({ resources: [], overflowPaths: [] }),
+          attachedDirPaths.length ? loadDirectorySummaryResources(options.cwd, attachedDirPaths, 80, activeAdditionalDirs) : Promise.resolve([]),
         ]);
         resources.push(...fileLoaded.resources, ...dirLoaded);
       }
@@ -3069,6 +3672,19 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       turnFirstChunkAt = undefined;
       cancelling = false;
       clearPermissions();
+      if (oneShotRestoreModel && agent && !disconnected && !quitting) {
+        const restore = oneShotRestoreModel;
+        oneShotRestoreModel = undefined;
+        const active = agent;
+        void active.setConfigOption(restore.configId, restore.previousValue)
+          .then(() => {
+            if (!quitting) {
+              metadata = active.metadata;
+              render();
+            }
+          })
+          .catch(() => {});
+      }
       if (!quitting && userPrefs.notifyOnTurnComplete && elapsed >= 8_000) {
         notifyAttention('agy-tern', completedNormally ? 'Turn complete' : phase);
       }
@@ -3171,7 +3787,15 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           return;
         }
       } else {
-        stateManager.getConversation().notice('Command not available in this session. Use /help to see supported commands.', true);
+        if (agent && !disconnected && metadata.availableCommands.length === 0) {
+          stateManager.resetDraft();
+          submitPrompt(text);
+          return;
+        }
+        const token = text.trimStart().slice(1).split(/\s+/)[0] ?? '';
+        const suggestions = filterCommands(availableCommands(), token).slice(0, 4).map(c => `/${c.name}`);
+        const hint = suggestions.length ? ` Did you mean ${suggestions.join(', ')}?` : '';
+        stateManager.getConversation().notice(`Command not available in this session.${hint} Use /help to see supported commands.`, true);
         render();
         return;
       }
@@ -3224,7 +3848,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const minLen = clean.endsWith('/') ? 1 : 2;
     if (clean.length < minLen || prefixSearchCache.has(clean) || prefixSearchInFlight.has(clean) || quitting) return;
     prefixSearchInFlight.add(clean);
-    void searchWorkspacePrefix(options.cwd, clean, 180, options.additionalDirectories).then(found => {
+    void searchWorkspacePrefix(options.cwd, clean, 180, activeAdditionalDirs).then(found => {
       prefixSearchInFlight.delete(clean);
       if (prefixSearchCache.size >= 32) {
         const oldest = prefixSearchCache.keys().next().value;
@@ -3335,7 +3959,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       const inlineTok = inlineAttachmentToken(filePath, 'image');
       if (mention || !st.draft.text.includes(inlineTok)) st.draft = applyInline(st.draft, inlineTok);
       render();
-      void readImageAttachment(options.cwd, filePath, { extraDirs: options.additionalDirectories }).then(loaded => {
+      void readImageAttachment(options.cwd, filePath, { extraDirs: activeAdditionalDirs }).then(loaded => {
         const currentSt = stateManager.getActive();
         if (!quitting && !currentSt.attachedImages.some(item => item.path === loaded.path)) {
           currentSt.attachedImages = [...currentSt.attachedImages, loaded];
@@ -3553,7 +4177,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const st = stateManager.getActive();
     return renderActivePanel({
       panel,
-      options,
+      options: { ...options, additionalDirectories: activeAdditionalDirs },
       workspaceName,
       rLayout: currentResponsiveLayout(),
       agent,
@@ -3617,6 +4241,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       onEditPanelDraft: (event: EditEvent) => {
         panelDraft = editDraft(panelDraft, event);
         panelSelection = 0;
+        if (panel?.kind === 'codesearch') scheduleCodeSearch(panelDraft.text);
         render();
       },
       onSetPickerTab: (tab, clearSelected) => {
@@ -3747,7 +4372,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         surface?.reveal(`main.conversation.${targetEntry.id}`, 'start');
       },
       onInspectDirPath: dirPath => {
-        void listDirectoryEntriesPreview(options.cwd, dirPath, 120, options.additionalDirectories).then(pv => {
+        void listDirectoryEntriesPreview(options.cwd, dirPath, 120, activeAdditionalDirs).then(pv => {
           if (!quitting) openInspect(pv.path, { type: 'dir', preview: pv }, pv.path);
         }).catch(() => {});
       },
@@ -3868,6 +4493,27 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       pinnedFiles: st.pinnedFiles,
       onTogglePinFile: togglePinFile,
       turnTelemetry: st.telemetry,
+      agySettings,
+      onUpdateOrchestratorSettings: updateOrchestratorSettings,
+      skillsList,
+      onRefreshSkills: refreshSkills,
+      hooksList,
+      onRefreshHooks: refreshHooks,
+      artifactsList,
+      onRefreshArtifacts: refreshArtifacts,
+      onOpenArtifact: openArtifactItem,
+      onInspectExternalTextFile: inspectExternalAgyFile,
+      codeSearchMatches,
+      codeSearchLoading,
+      onRunCodeSearch: runCodeSearchNow,
+      onAddExtraDirectory: addExtraDirectory,
+      onStopBtw: stopBtwQuestion,
+      onInsertBtwAnswer: text => {
+        closePanel();
+        stateManager.getActive().draft = { text, cursor: text.length };
+        render();
+        surface?.focus(DOCK_DRAFT_ID);
+      },
     });
   }
 
@@ -4165,7 +4811,26 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           <button size="sm" variant="quiet" onClick={() => { st.historyVisibleCount = totalEntries; render(); }}>Show all ({totalEntries})</button>
         </row>
       </row>}
-      {visibleEntries.length ? visibleEntries.map(renderEntryNode) :
+      {visibleEntries.length ? groupTranscriptEntries(visibleEntries).map(item => {
+        if (item.kind === 'single') return renderEntryNode(item.entry, item.index);
+        const anyRunning = item.steps.some(s => s.call.status === 'in_progress' || s.call.status === 'pending');
+        const open = st.thoughtFoldOverrides.get(item.id) ?? (userPrefs.toolDisplay === 'expanded' || anyRunning);
+        const stepSig = item.steps
+          .map(s => `${s.id}:${conv.revisionOf(s)}:${String(st.toolFoldOverrides.get(s.id) ?? '')}`)
+          .join('|');
+        const sig = `${item.id}|${open ? 1 : 0}|${stepSig}|${userPrefs.diffMode}|${pathPresenceCache.version}`;
+        const settled = !anyRunning && !busy && !replayCoordinator.isReplaying;
+        const node = <SubagentGroupCard key={item.id} id={item.id} steps={item.steps}
+          callbacks={entryCallbacks} open={open}
+          onToggle={nextOpen => { st.thoughtFoldOverrides.set(item.id, nextOpen); render(); }} />;
+        renderedEntries.push({
+          wireId: `main.conversation.${item.id}`,
+          sig,
+          settled,
+          node,
+        });
+        return node;
+      }) :
         <WelcomeEmptyState
           useNativeChat={useNativeChat}
           compactEmpty={layout.compactEmpty}
@@ -4309,14 +4974,14 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             {rowsNow >= 12 && <row key="ctx" role="agy.composer.context" justify="between" align="center" gap="sm" wrap>
               <button size="sm" variant="quiet" icon="folder"
                 disabled={(!!permission || authBusy) && 'Finish current prompt'}
-                title={`Working directory: ${options.cwd}${options.additionalDirectories?.length ? ` (+${options.additionalDirectories.length} --add-dir)` : ''}`}
+                title={`Working directory: ${options.cwd}${activeAdditionalDirs.length ? ` (+${activeAdditionalDirs.length} --add-dir)` : ''}`}
                 hovercard={cachedHoverKv(
                   'composer-cwd',
-                  `${options.cwd}|${gitBranch ?? ''}|${options.additionalDirectories?.join(',') ?? ''}`,
+                  `${options.cwd}|${gitBranch ?? ''}|${activeAdditionalDirs.join(',')}`,
                   () => [
                     { k: 'Directory', v: options.cwd },
                     ...(gitBranch ? [{ k: 'Git branch', v: gitBranch }] : []),
-                    ...(options.additionalDirectories?.length ? [{ k: 'Extra dirs', v: options.additionalDirectories.join(', ') }] : []),
+                    ...(activeAdditionalDirs.length ? [{ k: 'Extra dirs', v: activeAdditionalDirs.join(', ') }] : []),
                     { k: 'Action', v: 'Click to inspect /changes' },
                   ],
                 )}
@@ -4468,18 +5133,26 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                   onClick={() => openPanel({ kind: 'config', id: currentModel.id })}>
                   {configLabel(currentModel)}
                 </button>}
-                {showComposerBar && currentThinking && <row gap="xs" align="center">
+                {showComposerBar && currentThinking && <row role="agy.composer.effort" gap="xs" align="center">
                   <effort level={thinkingToEffort(String(currentThinking.currentValue))} />
                   <button size="sm" variant="quiet"
                     disabled={(!agent || disconnected || !!permission) && 'Wait until connected'}
-                    title="Change thinking effort"
+                    title="Change thinking effort (/effort)"
                     onClick={() => openPanel({ kind: 'config', id: currentThinking.id })}>
                     {configLabel(currentThinking)}
                   </button>
                 </row>}
+                {showComposerBar && currentModel && !currentThinking && isOrchestratorModelId(String(currentModel.currentValue)) && (
+                  <button role="agy.composer.effort" size="sm" variant="quiet" icon="thinking"
+                    disabled={(!agent || disconnected || !!permission) && 'Wait until connected'}
+                    title="Configure Orchestrator Planner & Executor (/model -> Orchestrator)"
+                    onClick={() => openPanel({ kind: 'orchestrator' })}>
+                    {formatOrchestratorSummary(agySettings.orchestrator, configLabel(currentModel))}
+                  </button>
+                )}
                 {showComposerBar && currentMode && <button size="sm" variant="quiet" icon="shield"
                   disabled={(!agent || !!permission) && 'Wait until connected'}
-                  title="Session mode (/permissions)"
+                  title="Session mode (Shift+Tab to cycle, /mode)"
                   onClick={() => openPanel({ kind: 'config', id: currentMode.id })}>
                   {configLabel(currentMode)}
                 </button>}
@@ -4511,7 +5184,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                     Compact
                   </button>
                 )}
-                {showComposerBar && <button key="usage" size="sm" variant="quiet" icon={contextUsage ? undefined : 'context'}
+                {showComposerBar && <button key="usage" role={contextUsage ? 'agy.composer.usage.redundant' : 'agy.composer.usage'}
+                  size="sm" variant="quiet" icon={contextUsage ? undefined : 'context'}
                   disabled={(!!permission || authBusy) && 'Finish current prompt'}
                   title="Check quota & usage (/usage)"
                   hovercard={cachedHoverKv(
@@ -4639,17 +5313,17 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             <seg key="branch" priority={2} icon="branch"
               text={gitBranch ? `${workspaceName} · ${gitBranch}` : workspaceName}
               title={options.cwd} />
-            {(options.agentName || (options.additionalDirectories?.length ?? 0) > 0) && <seg key="scope" priority={5} icon="tern"
+            {(options.agentName || activeAdditionalDirs.length > 0) && <seg key="scope" priority={5} icon="tern"
               text={[
                 ...(options.agentName ? [options.agentName] : []),
-                ...(options.additionalDirectories?.length ? [`+${options.additionalDirectories.length} dir`] : []),
+                ...(activeAdditionalDirs.length ? [`+${activeAdditionalDirs.length} dir`] : []),
               ].join(' · ')}
               hovercard={cachedHoverKv(
                 'seg-scope',
-                `${options.agentName ?? ''}|${options.additionalDirectories?.length ?? 0}`,
+                `${options.agentName ?? ''}|${activeAdditionalDirs.length}`,
                 () => [
                   { k: 'Agent profile', v: options.agentName ?? 'Default' },
-                  { k: 'Workspace roots', v: String(1 + (options.additionalDirectories?.length ?? 0)) },
+                  { k: 'Workspace roots', v: String(1 + activeAdditionalDirs.length) },
                   { k: 'Shortcut', v: 'Click or type /agents' },
                 ],
               )}
@@ -4789,7 +5463,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           slowStartupHintTimer = undefined;
         }
       };
-      return connectAgent({ ...options, signal }, {
+      return connectAgent({ ...options, additionalDirectories: activeAdditionalDirs, signal }, {
         connectionStage(stage) {
           if (quitting) return;
           connectionStage = stage;
@@ -5229,6 +5903,67 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           }
           continue;
         }
+        if (current.kind === 'orchestrator') {
+          const choices = buildOrchestratorChoices(metadata.availableModels);
+          const curPlanner = parseModelLabelAndEffort(agySettings.orchestrator?.planner ?? formatOrchestratorModelLabel(choices.planners[0]!.base, choices.planners[0]!.defaultEffort));
+          const curExecutor = parseModelLabelAndEffort(agySettings.orchestrator?.executor ?? formatOrchestratorModelLabel(choices.executors[0]!.base, choices.executors[0]!.defaultEffort));
+          const pFam = choices.planners.find(f => f.base === curPlanner.base) ?? choices.planners[0]!;
+          const eFam = choices.executors.find(f => f.base === curExecutor.base) ?? choices.executors[0]!;
+          const pEff = pFam.efforts.find(e => e.toLowerCase() === (curPlanner.effort ?? '').toLowerCase()) ?? pFam.defaultEffort;
+          const eEff = eFam.efforts.find(e => e.toLowerCase() === (curExecutor.effort ?? '').toLowerCase()) ?? eFam.defaultEffort;
+          const fullPlanner = formatOrchestratorModelLabel(pFam.base, pEff);
+          const fullExecutor = formatOrchestratorModelLabel(eFam.base, eEff);
+          const row = panelSelection % 4;
+          if (key.name === 'up' || (key.name === 'tab' && key.shift)) {
+            panelSelection = (panelSelection + 3) % 4;
+            render();
+          } else if (key.name === 'down' || key.name === 'tab') {
+            panelSelection = (panelSelection + 1) % 4;
+            render();
+          } else if (key.name === 'left' || key.name === 'right') {
+            const delta = key.name === 'left' ? -1 : 1;
+            if (row === 0) {
+              const idx = Math.max(0, choices.planners.indexOf(pFam));
+              const nextFam = choices.planners[(idx + choices.planners.length + delta) % choices.planners.length]!;
+              const nextEff = nextFam.efforts.includes(pEff) ? pEff : nextFam.defaultEffort;
+              updateOrchestratorSettings({ planner: formatOrchestratorModelLabel(nextFam.base, nextEff), executor: fullExecutor });
+            } else if (row === 1) {
+              const idx = Math.max(0, pFam.efforts.indexOf(pEff));
+              const nextEff = pFam.efforts[(idx + pFam.efforts.length + delta) % pFam.efforts.length]!;
+              updateOrchestratorSettings({ planner: formatOrchestratorModelLabel(pFam.base, nextEff), executor: fullExecutor });
+            } else if (row === 2) {
+              const idx = Math.max(0, choices.executors.indexOf(eFam));
+              const nextFam = choices.executors[(idx + choices.executors.length + delta) % choices.executors.length]!;
+              const nextEff = nextFam.efforts.includes(eEff) ? eEff : nextFam.defaultEffort;
+              updateOrchestratorSettings({ planner: fullPlanner, executor: formatOrchestratorModelLabel(nextFam.base, nextEff) });
+            } else {
+              const idx = Math.max(0, eFam.efforts.indexOf(eEff));
+              const nextEff = eFam.efforts[(idx + eFam.efforts.length + delta) % eFam.efforts.length]!;
+              updateOrchestratorSettings({ planner: fullPlanner, executor: formatOrchestratorModelLabel(eFam.base, nextEff) });
+            }
+          } else if (key.name === 'enter' && !key.shift && !busy && !changingConfig && !disconnected) {
+            updateOrchestratorSettings({ planner: fullPlanner, executor: fullExecutor }, true);
+          }
+          continue;
+        }
+        if (current.kind === 'btw') {
+          if (scrollContainerByKey('layer.panel.overlay-scroll', key.name)) continue;
+          if (!key.ctrl && !key.meta && !key.alt && key.name === 'c' && current.answer) {
+            void copyToClipboard(current.answer).then(copied => {
+              if (!quitting) showToast(copied ? 'Copied /btw answer' : 'Clipboard unavailable');
+            });
+          }
+          continue;
+        }
+        if (current.kind === 'add-dir') {
+          if (key.name === 'enter' && !key.shift && panelDraft.text.trim()) {
+            addExtraDirectory(panelDraft.text.trim());
+          } else {
+            panelDraft = draftKey(panelDraft, key).draft;
+            render();
+          }
+          continue;
+        }
         if ((current.kind === 'report' || current.kind === 'account' || current.kind === 'account-switch' || current.kind === 'permissions' || current.kind === 'keys' || current.kind === 'context' || current.kind === 'remote-control' || current.kind === 'profile') &&
           (key.name === 'page_up' || key.name === 'page_down' || key.name === 'home' || key.name === 'end' ||
             ((current.kind === 'keys' || current.kind === 'context' || current.kind === 'remote-control' || current.kind === 'profile') && (key.name === 'up' || key.name === 'down')))) {
@@ -5257,6 +5992,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             hasPendingPermissions: permissions.length > 0,
             sessionOperation,
             updateStatus,
+            agySettings,
           });
           const step = stepSettingsKey(
             { page: prefsPage, focusRowId: prefsFocus, draft: panelDraft },
@@ -5312,13 +6048,23 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 checkUpdatesManually();
                 continue;
               }
+              if (effect.act === 'open-orchestrator') {
+                openPanel({ kind: 'orchestrator' });
+                continue;
+              }
             }
           }
           render();
           continue;
         }
         const configOpt = current.kind === 'config' ? metadata.configOptions.find(candidate => candidate.id === current.id) : undefined;
-        if (current.kind === 'commands' || current.kind === 'mcp' || current.kind === 'plugins' || current.kind === 'agents' ||
+        if (current.kind === 'config' && configOpt?.type === 'select' && (configOpt.id === 'model' || configOpt.category === 'model') &&
+          key.alt && !key.ctrl && !key.meta && key.name === 'o') {
+          openPanel({ kind: 'orchestrator' });
+          continue;
+        }
+        if (current.kind === 'commands' || current.kind === 'mcp' || current.kind === 'plugins' || current.kind === 'skills' ||
+          current.kind === 'hooks' || current.kind === 'artifacts' || current.kind === 'codesearch' || current.kind === 'agents' ||
           current.kind === 'templates' || current.kind === 'worktrees' || current.kind === 'rewind' || current.kind === 'find' || current.kind === 'turns' || current.kind === 'queue' ||
           current.kind === 'tasks' || current.kind === 'changes' || current.kind === 'sessions' ||
           (current.kind === 'config' && configOpt?.type === 'select')) {
@@ -5350,6 +6096,45 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
               if (extLoading) return;
               const plug = matches.find(p => p.name === chosenId);
               if (plug) togglePlugin(plug.name, !plug.enabled);
+            };
+          } else if (current.kind === 'skills') {
+            tabIds = ['all', 'workspace', 'global', 'plugin', 'builtin'];
+            const matches = filterSkillsList(skillsList, pickerTab, panelDraft.text);
+            visibleIds = matches.map(s => s.name);
+            activate = chosenId => {
+              const skill = matches.find(s => s.name === chosenId);
+              if (!skill) return;
+              closePanel();
+              stateManager.getActive().draft = { text: `/${skill.name} `, cursor: skill.name.length + 2 };
+              render();
+              surface?.focus(DOCK_DRAFT_ID);
+            };
+          } else if (current.kind === 'hooks') {
+            tabIds = ['all', 'workspace', 'global', 'plugin'];
+            const matches = filterHooksList(hooksList, pickerTab, panelDraft.text);
+            visibleIds = matches.map(h => h.id);
+            activate = chosenId => {
+              const hook = matches.find(h => h.id === chosenId);
+              if (hook) inspectExternalAgyFile(`Hooks: ${hook.event}`, hook.sourcePath);
+            };
+          } else if (current.kind === 'artifacts') {
+            tabIds = ['all', 'docs', 'images'];
+            const matches = filterArtifactsList(artifactsList, pickerTab, panelDraft.text);
+            visibleIds = matches.map(a => a.path);
+            activate = chosenId => {
+              const art = matches.find(a => a.path === chosenId);
+              if (art) openArtifactItem(art);
+            };
+          } else if (current.kind === 'codesearch') {
+            tabIds = ['all'];
+            visibleIds = codeSearchMatches.map(m => m.id);
+            activate = chosenId => {
+              const hit = codeSearchMatches.find(m => m.id === chosenId);
+              if (hit) {
+                void readWorkspaceTextPreview(options.cwd, hit.path, 64 * 1024, activeAdditionalDirs).then(pv => {
+                  if (!quitting) openInspect(basename(hit.path), { type: 'file', path: pv.path, content: pv.text, truncated: pv.truncated }, `${hit.path}:${hit.line}`);
+                }).catch(() => {});
+              }
             };
           } else if (current.kind === 'agents') {
             tabIds = ['all'];
@@ -5523,10 +6308,14 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             };
           }
           const prevTab = pickerTab;
+          const prevQuery = panelDraft.text;
           const step = stepPickerKey({ tab: pickerTab, selected: pickerSelected, draft: panelDraft }, key, tabIds, visibleIds);
           pickerTab = step.tab;
           pickerSelected = step.selected;
           panelDraft = step.draft;
+          if (current.kind === 'codesearch' && panelDraft.text !== prevQuery) {
+            scheduleCodeSearch(panelDraft.text);
+          }
           if (current.kind === 'sessions' && pickerTab === 'all' && prevTab !== 'all' && agent?.capabilities.listSessions) {
             if (allSessionsPrefetchInFlight) {
               allSessionsLoading = true;
@@ -5594,6 +6383,24 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         } else {
           attachFile(chosen);
         }
+        continue;
+      }
+      if (key.ctrl && !key.alt && !key.meta && key.name === 'o' && !permissions.length && !authBusy) {
+        toggleAllCardsFold();
+        continue;
+      }
+      if (key.ctrl && !key.alt && !key.meta && key.name === 'r' && !permissions.length && !authBusy) {
+        openPanel({ kind: 'artifacts' });
+        continue;
+      }
+      if (key.ctrl && !key.alt && !key.meta && key.name === 'd' && !permissions.length && !authBusy &&
+        !stateManager.getActive().draft.text) {
+        quit();
+        continue;
+      }
+      if (key.shift && key.name === 'tab' && !key.ctrl && !key.alt && !key.meta && !permissions.length && !authBusy &&
+        !suggestions.length && !fileMatches.length) {
+        cycleAgentModeShortcut();
         continue;
       }
       if (key.name === 'page_up' || key.name === 'page_down') {

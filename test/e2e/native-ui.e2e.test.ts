@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { basename, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import { createIsolatedEnv, type IsolatedEnv } from './harness/cli-runner';
 import { TspHarness } from './harness/tsp-emulator';
 
@@ -383,6 +384,132 @@ describe('agy-tern native Tern E2E smoke', () => {
     harness.assertWireInvariants();
 
     // Quit cleanly with Ctrl+Q.
+    harness.sendKey('ctrl+q');
+    const closed = await harness.waitForExit(5_000);
+    expect(closed.exitCode).toBe(0);
+  }, 30_000);
+
+  test('supports /model Orchestrator config, update_steps checklist, autoReview, SubagentGroupCard, /skills, /hooks, /artifact, /codesearch, /thinking, Shift+Tab, and /fork', async () => {
+    const iso: IsolatedEnv = await createIsolatedEnv({
+      prefix: 'agy-e2e-v3-parity-',
+      seedFiles: {
+        'src/target.ts': 'export const parityTargetToken = 99;\n',
+        'README.md': '# Demo\n',
+        '.agents/skills/e2e-skill/SKILL.md': '---\nname: e2e-skill\ndescription: Isolated E2E skill check\n---\n',
+        '.agents/hooks.json': JSON.stringify({
+          hooks: { PreToolUse: [{ matcher: 'Write', hooks: [{ type: 'command', command: 'echo ok' }] }] },
+        }),
+      },
+    });
+    cleanups.push(() => iso.cleanup());
+
+    // Pre-seed a brain artifact inside isolated HOME for session "e2e-session-active".
+    const brainArtifactDir = join(iso.home, '.gemini', 'antigravity-cli', 'brain', 'e2e-session-active');
+    mkdirSync(brainArtifactDir, { recursive: true });
+    writeFileSync(join(brainArtifactDir, 'implementation_plan.md'), '# E2E Plan\nVerified.', 'utf8');
+
+    const harness = await TspHarness.launch({
+      agyPath: E2E_AGENT_PATH,
+      isolatedEnv: iso,
+      cols: 120,
+      rows: 40,
+      env: {
+        AGY_E2E_SCENARIO: 'fork-and-models',
+        AGY_E2E_STREAM_DELAY_MS: '15',
+      },
+    });
+    cleanups.push(async () => { await harness.close(); });
+
+    await harness.waitForReady({ timeoutMs: 8_000 });
+    harness.assertWireInvariants();
+
+    const waitLayerClosed = async (): Promise<void> => {
+      const deadline = Date.now() + 4_000;
+      while ((harness.findById('layer.picker') || harness.findById('layer.panel')) && Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 25));
+      }
+      expect(harness.findById('layer.picker')).toBeUndefined();
+      expect(harness.findById('layer.panel')).toBeUndefined();
+    };
+
+    // 1. /skills modal finds workspace skill
+    harness.sendText('/skills');
+    harness.sendKey('enter');
+    await harness.waitForText('e2e-skill', 'layer', 5_000);
+    harness.assertWireInvariants();
+    harness.sendKey('esc');
+    await waitLayerClosed();
+
+    // 2. /hooks modal finds workspace hook
+    harness.sendText('/hooks');
+    harness.sendKey('enter');
+    await harness.waitForText('PreToolUse', 'layer', 5_000);
+    harness.sendKey('esc');
+    await waitLayerClosed();
+
+    // 3. /artifact modal lists brain artifact
+    harness.sendText('/artifact');
+    harness.sendKey('enter');
+    await harness.waitForText('implementation_plan.md', 'layer', 5_000);
+    harness.sendKey('esc');
+    await waitLayerClosed();
+
+    // 4. /codesearch modal locates parityTargetToken
+    harness.sendText('/codesearch parityTargetToken');
+    harness.sendKey('enter');
+    await harness.waitForText('src/target.ts', 'layer', 5_000);
+    harness.sendKey('esc');
+    await waitLayerClosed();
+
+    // 5. /model -> Alt+O opens Orchestrator Planner/Executor modal and persists official JSON schema
+    harness.sendText('/model');
+    harness.sendKey('enter');
+    await harness.waitForText('Small synthetic model', 'layer', 5_000);
+    harness.sendKey('alt+o');
+    await harness.waitForText('Orchestrator Planner & Executor', 'layer', 5_000);
+    harness.sendKey('right');
+    const settingsPath = join(iso.home, '.gemini', 'antigravity-cli', 'settings.json');
+    const settingsDeadline = Date.now() + 4_000;
+    while (!existsSync(settingsPath) && Date.now() < settingsDeadline) {
+      await new Promise(r => setTimeout(r, 25));
+    }
+    expect(existsSync(settingsPath)).toBe(true);
+    const savedSettings = JSON.parse(readFileSync(settingsPath, 'utf8')) as {
+      orchestrator?: { planner?: string; executor?: string };
+    };
+    expect(typeof savedSettings.orchestrator?.planner).toBe('string');
+    expect(typeof savedSettings.orchestrator?.executor).toBe('string');
+    harness.sendKey('esc');
+    await harness.waitForText('Small synthetic model', 'layer', 4_000);
+    harness.sendKey('esc');
+    await waitLayerClosed();
+
+    // 6. demo-update-steps renders <checklist>, autoReview badge, and SubagentGroupCard
+    harness.sendText('demo-update-steps');
+    harness.sendKey('enter');
+    await harness.waitForText('Updated steps and delegated 2 subagents.', 'main', 6_000);
+    await harness.waitForNode(n => n.k === 'checklist' && JSON.stringify(n.p).includes('Apply parity patch'), 5_000);
+    await harness.waitForNode(n => n.k === 'trace' && JSON.stringify(n.p).includes('Started 2 subagents'), 5_000);
+    expect(harness.extractText('main')).toContain('Auto-approved');
+    harness.assertWireInvariants();
+
+    // 7. Shift+Tab cycles mode (Default -> Plan)
+    harness.sendKey('shift+tab');
+    await harness.waitForText('Plan', 'dock', 4_000);
+
+    // 8. Ctrl+O toggles fold and /thinking off toggles live thinking setting
+    harness.sendKey('ctrl+o');
+    await harness.waitForText('reasoning & tool cards', undefined, 4_000);
+    harness.sendText('/thinking off');
+    harness.sendKey('enter');
+    await harness.waitForText('Live thinking display: OFF', undefined, 4_000);
+
+    // 9. /fork invokes session/fork
+    harness.sendText('/fork');
+    harness.sendKey('enter');
+    await harness.waitForText('Forked', undefined, 6_000);
+    harness.assertWireInvariants();
+
     harness.sendKey('ctrl+q');
     const closed = await harness.waitForExit(5_000);
     expect(closed.exitCode).toBe(0);

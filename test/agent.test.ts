@@ -268,9 +268,11 @@ describe('official ACP subprocess boundary', () => {
       listSessions: true,
       loadSession: true,
       resumeSession: true,
+      forkSession: false,
       closeSession: true,
       additionalDirectories: true,
       appendSystemPrompt: false,
+      autoReview: false,
     });
     const first = await session.listSessions();
     expect(first.sessions).toEqual([]);
@@ -462,9 +464,11 @@ describe('official ACP subprocess boundary', () => {
       listSessions: false,
       loadSession: false,
       resumeSession: false,
+      forkSession: false,
       closeSession: false,
       additionalDirectories: false,
       appendSystemPrompt: false,
+      autoReview: false,
     });
     await expect(session.listSessions()).rejects.toThrow('does not support listing sessions');
     await expect(session.loadSession('fixture-planning')).rejects.toThrow('does not support loading sessions');
@@ -1007,5 +1011,38 @@ describe('official ACP subprocess boundary', () => {
     // Fixture takes ~1.65s across 3 staggered chunks (> 1.0s idle timeout), but each chunk resets the idle timer.
     await expect(streamLoadSession.loadSession('fixture-planning')).resolves.toBeUndefined();
     expect(streamLoadSession.sessionId).toBe('fixture-planning');
+  }, 15_000);
+
+  test('supports forkSession, availableModels metadata, autoReview capability, and --log-file forwarding', async () => {
+    const cwd = await workspace('fork-models');
+    const obs = observer();
+    const session = await connectAgent({
+      cwd,
+      executable: fixture,
+      logFile: '/tmp/agy-fixture-acp.log',
+    }, obs.events);
+    sessions.push(session);
+
+    expect(session.capabilities.forkSession).toBe(true);
+    expect(session.capabilities.autoReview).toBe(true);
+    expect(session.metadata.availableModels?.map(m => m.modelId)).toEqual([
+      'orchestrator-neon',
+      'gemini-4-neon-high',
+      'gemini-4-hydrogen-high',
+    ]);
+
+    await session.prompt('inspect');
+    const inspected = JSON.parse(await nextText(obs));
+    expect(inspected.argv).toContain('--log-file');
+    expect(inspected.argv).toContain('/tmp/agy-fixture-acp.log');
+
+    expect(session.forkSession).toBeDefined();
+    const forkedId = await session.forkSession!();
+    expect(forkedId.startsWith('forked-session-')).toBe(true);
+    expect(session.sessionId).toBe(forkedId);
+    const forkInfoUpdate = await obs.updates.next();
+    expect(forkInfoUpdate.update.sessionUpdate).toBe('session_info_update');
+    expect(await session.prompt('/echo forked reply')).toBe('end_turn');
+    expect(await nextText(obs)).toBe('Local fixture echo: forked reply');
   });
 });

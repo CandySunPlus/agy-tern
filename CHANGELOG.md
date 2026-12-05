@@ -2,6 +2,23 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [3.0.0] - 2026-12-06
+
+### Added
+- **Full `agy 1.5.25` ACP & CLI Parity**:
+  - Added unstable ACP `session/fork` support in [src/agent.ts](src/agent.ts), [src/contracts.ts](src/contracts.ts), and `/fork` command integration in [src/ui.tsx](src/ui.tsx), plus `availableModels` metadata parsing and `_meta.antigravity.autoReview` capability detection.
+  - Added live `update_steps` subtask promotion to native `<checklist>` blocks (handling both array and JSON-stringified `steps`, including `skipped` and `failed` statuses) and `_meta.antigravity.autoReview` policy badges (`Auto-approved` / `Escalated` with trigger and reason) in [src/model.ts](src/model.ts), [src/transcript-view.tsx](src/transcript-view.tsx), and [src/ui-dock.tsx](src/ui-dock.tsx).
+  - Added official Orchestrator Planner & Executor configuration support in [src/agy-settings.ts](src/agy-settings.ts), [src/panels.tsx](src/panels.tsx), [src/settings-nav.ts](src/settings-nav.ts), and [src/ui.tsx](src/ui.tsx): atomic `0o600` updates to `~/.gemini/antigravity-cli/settings.json` (`"orchestrator": {"planner": "<Label>", "executor": "<Label>"}`), grouped `/model` picker tabs (`All`, `Gemini`, `Orchestrator`, `Claude`), `Alt+O` / button shortcut to configure Planner & Executor models and efforts, and live composer bar `Planner -> Executor` indicator.
+  - Added standalone `agy` subcommand passthrough (`models`, `usage`, `changelog`, `mcp`, `plugin`/`plugins`, `conversations`, `remote-control`, `agents`/`agent`, `mic-serve`, `acp`, `install`), headless `-p`/`--print`/`--remote-agent`/`--settings` passthrough, and `--sandbox`, `--log-file`, `--project`, `--new-project` forwarding in [src/cli-args.ts](src/cli-args.ts) and [src/cli.tsx](src/cli.tsx).
+  - Expanded native slash commands and keyboard shortcuts in [src/commands.ts](src/commands.ts), [src/picker-nav.ts](src/picker-nav.ts), [src/panels.tsx](src/panels.tsx), and [src/ui.tsx](src/ui.tsx): `/skills` (progressive-disclosure `SKILL.md` explorer), `/hooks` (workspace/global/plugin `hooks.json` inspector), `/artifact` (`Ctrl+R` session artifact browser), `/codesearch` (`/cs` workspace + `--add-dir` grep search), `/thinking [on|off]` (synced with `settings.json` `showThinking`), `/copy [n|btw]`, `/btw`, `/add-dir`, `/open`, `/logout`, `/theme`, `/statusline`, `/title`, one-shot `/model <model> <prompt>`, `Shift+Tab` mode cycle, `Ctrl+O` fold toggle, and `Ctrl+D` quit on empty draft.
+  - Added `SubagentGroupCard` in [src/subagents.ts](src/subagents.ts) and [src/transcript-view.tsx](src/transcript-view.tsx) to collapse consecutive subagent, workflow, schedule, and swarm launches cleanly while auto-expanding live runs.
+
+### Fixed
+- **Mobile Composer Overlap & Parent-Relative Path Clutter**:
+  - Updated `@media (max-width: 560px)` rules in [src/surface-styles.ts](src/surface-styles.ts) so `.sf-row[data-role='omp.composer.bar']` stacks cleanly into two explicit rows (Row 1: model, non-wrapping effort/orchestrator indicator, mode; Row 2: context usage meter left, `Stop`/`Send` right) and caps overlay widths at `calc(100vw - 12px)`. Verified visually via `tern serve` at `390x844` and `1200x760` across Dark & Light themes.
+  - Normalized parent-relative path sequences (`../../../../...`) inside `summarizeToolCall` titles in [src/ui-format.ts](src/ui-format.ts) so external paths display cleanly (e.g., `/tmp/...` or `~/.gemini/...`).
+  - Fixed YAML folded/literal block `description` parsing in `discoverAgySkills` ([src/agy-settings.ts](src/agy-settings.ts)).
+
 ## [2.2.3] - 2026-12-05
 
 ### Fixed

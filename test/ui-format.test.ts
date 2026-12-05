@@ -63,6 +63,15 @@ describe('ui formatting helpers', () => {
     expect(formatPathLabel('relative/file.ts', '/repo/app')).toBe('relative/file.ts');
     expect(formatPathLabel('../../../../../../tmp/icn-lms-bugfix-batch3', '/home/user/Code/github.com/org/repo', '/home/user')).toBe('/tmp/icn-lms-bugfix-batch3');
     expect(formatPathLabel('../../../../.gemini/antigravity-cli/skills', '/home/user/Code/github.com/org/repo', '/home/user')).toBe('~/.gemini/antigravity-cli/skills');
+
+    const parentRelTitleTool = summarizeToolCall({
+      toolCallId: 't-rel',
+      name: 'read_file',
+      title: 'File ../../../../../../tmp/icn-lms-bugfix-batch3/log.txt',
+      status: 'completed',
+    }, '/home/user/Code/github.com/org/repo');
+    expect(parentRelTitleTool.title).toBe('File /tmp/icn-lms-bugfix-batch3/log.txt');
+    expect(parentRelTitleTool.title).not.toContain('../../..');
   });
 
   test('summarizes tool calls into native targets, inline vs card frames, and diff badges', () => {
