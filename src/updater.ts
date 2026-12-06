@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -23,9 +24,11 @@ import {
   defaultAgyTernBinDir,
   defaultAgyTernDataDir,
   defaultAgyTernStateDir,
+  defaultTernConfigDir,
 } from './platform';
 
 const execFileAsync = promisify(execFile);
+const TAR_EXEC_OPTIONS = { maxBuffer: 4 * 1024 * 1024, windowsHide: true } as const;
 
 export const DEFAULT_GITHUB_REPO = 'oktavsm/agy-tern';
 export const CURRENT_VERSION: string = pkg.version;
@@ -54,6 +57,7 @@ export interface SelfUpdateOptions {
   entryPath?: string;
   binDir?: string;
   dataDir?: string;
+  ternConfigDir?: string;
   fetchFn?: FetchLike;
   log?: (line: string) => void;
 }
@@ -84,7 +88,7 @@ export function validateTarPaths(pathsListing: string): void {
   for (const rawLine of pathsListing.split(/\r?\n/)) {
     const entry = rawLine.trim();
     if (!entry) continue;
-    if (entry.includes('\0') || entry.startsWith('/') || entry.includes('\\')) {
+    if (entry.includes('\0') || entry.startsWith('/') || entry.includes('\\') || /^[A-Za-z]:/.test(entry)) {
       throw new Error(`Unsafe archive entry path rejected: ${entry}`);
     }
     const segments = entry.split('/');
@@ -108,11 +112,48 @@ export function validateTarVerboseListing(verboseListing: string): void {
 
 async function assertSafeTarArchive(archiveFile: string): Promise<void> {
   const [{ stdout: pathsOut }, { stdout: verboseOut }] = await Promise.all([
-    execFileAsync('tar', ['-tzf', archiveFile], { maxBuffer: 4 * 1024 * 1024 }),
-    execFileAsync('tar', ['-tvzf', archiveFile], { maxBuffer: 4 * 1024 * 1024 }),
+    execFileAsync('tar', ['-tzf', archiveFile], TAR_EXEC_OPTIONS),
+    execFileAsync('tar', ['-tvzf', archiveFile], TAR_EXEC_OPTIONS),
   ]);
   validateTarPaths(pathsOut);
   validateTarVerboseListing(verboseOut);
+}
+
+async function renameDirWithRetry(src: string, dst: string, attempts = 6, delayMs = 80): Promise<void> {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      renameSync(src, dst);
+      return;
+    } catch (err) {
+      const code = err instanceof Error && 'code' in err ? String(err.code) : '';
+      const transient = code === 'EPERM' || code === 'EBUSY' || code === 'EACCES';
+      if (!transient || i === attempts - 1) throw err;
+      await new Promise(resolveDelay => setTimeout(resolveDelay, delayMs));
+    }
+  }
+}
+
+/** Refresh an already-installed Tern bridge plugin from `sourceRoot`. Returns true when files were updated. */
+export function syncInstalledTernPlugin(
+  sourceRoot: string,
+  ternConfigDir = defaultTernConfigDir(),
+): boolean {
+  const pluginSrc = join(sourceRoot, 'tern-plugin', 'agy-tern-bridge');
+  const srcToml = join(pluginSrc, 'plugin.toml');
+  const srcWindow = join(pluginSrc, 'window.luau');
+  if (!existsSync(srcToml) || !existsSync(srcWindow)) return false;
+
+  const destDir = join(ternConfigDir, 'plugins', 'agy-tern-bridge');
+  if (!existsSync(join(destDir, 'plugin.toml'))) return false;
+
+  mkdirSync(destDir, { recursive: true });
+  copyFileSync(srcToml, join(destDir, 'plugin.toml'));
+  copyFileSync(srcWindow, join(destDir, 'window.luau'));
+  const srcHost = join(pluginSrc, 'host.luau');
+  if (existsSync(srcHost)) {
+    copyFileSync(srcHost, join(destDir, 'host.luau'));
+  }
+  return true;
 }
 
 /** Compare two semver strings (with optional leading "v"). Returns -1, 0, or 1. */
@@ -301,16 +342,21 @@ export async function runSelfUpdate(opts?: SelfUpdateOptions): Promise<{
         : `agy-tern is up to date (${currentTag}, git checkout at ${location.rootDir}).`);
       return { updated: false, fromVersion: currentTag, toVersion: latestTag, mode: 'git' };
     }
-    const { stdout: dirty } = await execFileAsync('git', ['status', '--porcelain'], { cwd: location.rootDir });
+    const { stdout: dirty } = await execFileAsync('git', ['status', '--porcelain'], { cwd: location.rootDir, windowsHide: true });
     if (dirty.trim()) {
       throw new Error(`Git checkout at ${location.rootDir} has local uncommitted changes. Commit or stash them before running agy-tern update.`);
     }
     log(`Updating git checkout at ${location.rootDir}...`);
-    await execFileAsync('git', ['pull', '--ff-only'], { cwd: location.rootDir });
-    await execFileAsync('bun', ['install', '--frozen-lockfile'], { cwd: location.rootDir });
-    await execFileAsync('bun', ['run', 'build'], { cwd: location.rootDir });
+    const bunExe = process.execPath || 'bun';
+    await execFileAsync('git', ['pull', '--ff-only'], { cwd: location.rootDir, windowsHide: true });
+    await execFileAsync(bunExe, ['install', '--frozen-lockfile'], { cwd: location.rootDir, windowsHide: true });
+    await execFileAsync(bunExe, ['run', 'build'], { cwd: location.rootDir, windowsHide: true });
     const updatedPkg = JSON.parse(readFileSync(join(location.rootDir, 'package.json'), 'utf8')) as { version?: string };
     const nextTag = updatedPkg.version ? normalizeTag(updatedPkg.version) : currentTag;
+    const pluginDir = join(opts?.ternConfigDir ?? defaultTernConfigDir(), 'plugins', 'agy-tern-bridge');
+    if (syncInstalledTernPlugin(location.rootDir, opts?.ternConfigDir)) {
+      log(`Updated Tern bridge plugin at ${pluginDir}.`);
+    }
     log(`Updated git checkout: ${currentTag} -> ${nextTag}.`);
     return { updated: true, fromVersion: currentTag, toVersion: nextTag, mode: 'git' };
   }
@@ -364,7 +410,7 @@ export async function runSelfUpdate(opts?: SelfUpdateOptions): Promise<{
     mkdirSync(extractDir, { recursive: true });
     writeFileSync(archiveFile, archiveBytes);
     await assertSafeTarArchive(archiveFile);
-    await execFileAsync('tar', ['-xzf', archiveFile, '-C', extractDir]);
+    await execFileAsync('tar', ['-xzf', archiveFile, '-C', extractDir], { windowsHide: true });
 
     const entries = readdirSync(extractDir);
     const extractedRoot = entries.length === 1 && existsSync(join(extractDir, entries[0]!, 'dist', 'cli.js'))
@@ -375,21 +421,25 @@ export async function runSelfUpdate(opts?: SelfUpdateOptions): Promise<{
     }
 
     if (existsSync(currentDir)) {
-      renameSync(currentDir, backupDir);
+      await renameDirWithRetry(currentDir, backupDir);
     }
     try {
-      renameSync(extractedRoot, currentDir);
+      await renameDirWithRetry(extractedRoot, currentDir);
     } catch (swapErr) {
       if (existsSync(backupDir) && !existsSync(currentDir)) {
-        try { renameSync(backupDir, currentDir); } catch {}
+        try { await renameDirWithRetry(backupDir, currentDir); } catch {}
       }
       throw swapErr;
     }
     if (existsSync(backupDir)) {
-      rmSync(backupDir, { recursive: true, force: true });
+      try { rmSync(backupDir, { recursive: true, force: true }); } catch {}
     }
     const binDir = opts?.binDir ?? defaultBinDir();
     const linkPath = linkLauncher(join(currentDir, 'dist', 'cli.js'), binDir, Boolean(opts?.force));
+    const pluginDir = join(opts?.ternConfigDir ?? defaultTernConfigDir(), 'plugins', 'agy-tern-bridge');
+    if (syncInstalledTernPlugin(currentDir, opts?.ternConfigDir)) {
+      log(`Updated Tern bridge plugin at ${pluginDir}.`);
+    }
     log(`Updated agy-tern: ${currentTag} -> ${targetTag}`);
     log(`Installed at ${currentDir} (linked ${linkPath}).`);
     return { updated: true, fromVersion: currentTag, toVersion: targetTag, mode: 'release' };

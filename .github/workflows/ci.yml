@@ -104,7 +104,8 @@ jobs:
             test/templates.test.ts \
             test/tern-render.test.ts \
             test/tern-window.test.ts \
-            test/ui-format.test.ts
+            test/ui-format.test.ts \
+            test/updater.test.ts
 
   verify-windows:
     name: Verify (Windows)
@@ -155,4 +156,5 @@ jobs:
             test/task-monitor.test.ts `
             test/templates.test.ts `
             test/tern-render.test.ts `
-            test/ui-format.test.ts
+            test/ui-format.test.ts `
+            test/updater.test.ts

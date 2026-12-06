@@ -2,6 +2,15 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [3.1.2] - 2026-12-06
+
+### Fixed & Improved
+- **Windows Self-Updater Hardening (`agy-tern update`)**:
+  - Updated [src/updater.ts](src/updater.ts) to reject Windows drive-letter paths in `validateTarPaths`, hide console windows (`windowsHide: true`) on child `tar`/`git`/`bun` invocations, invoke `process.execPath` directly for git-checkout builds, retry directory swaps cleanly on transient Windows file locks (`renameDirWithRetry`), and automatically refresh an existing `agy-tern-bridge` plugin installation via `syncInstalledTernPlugin`.
+  - Expanded [test/updater.test.ts](test/updater.test.ts) with `.cmd` shim assertions, Windows drive-letter archive rejection, and automatic plugin sync checks, and enabled `test/updater.test.ts` on both `windows-latest` and `macos-latest` CI in [.github/workflows/ci.yml](.github/workflows/ci.yml).
+- **Documentation**:
+  - Redesigned [README.md](README.md) with a clearer open-source structure, dual-theme architecture diagram, side-by-side preview screenshots, consolidated feature and module tables, explicit Windows 11 update instructions, and adaptive GitHub Star History chart.
+
 ## [3.1.1] - 2026-12-06
 
 ### Fixed
