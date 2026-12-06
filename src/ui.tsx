@@ -239,6 +239,7 @@ import {
   WorkingHudRow,
 } from './ui-dock';
 import { countActiveSubagents, groupTranscriptEntries } from './subagents';
+import { registerHangupHandler, shouldDropToShellOnQuit, unregisterHangupHandler } from './platform';
 import { WorkspaceProfilesStore, type WorkspaceProfile } from './workspace-profiles';
 
 export interface ChatLaunchState {
@@ -257,11 +258,16 @@ export interface ChatLaunchState {
 
 export type NativeChatResult =
   | { kind: 'unavailable' }
-  | { kind: 'quit' }
+  | { kind: 'quit'; returnToShell?: boolean }
   | { kind: 'login'; method: AuthMethodTerminal; draft: Draft; previousSessionId?: string }
   | { kind: 'handoff'; reason: string; draft: Draft; previousSessionId?: string; returnPanel?: 'plugins' | 'mcp' };
 
 const DOCK_DRAFT_ID = 'dock.shell.composer.line.draft';
+const CLIPBOARD_UNAVAILABLE_HINT = process.platform === 'win32'
+  ? 'Ensure powershell.exe or clip.exe is available'
+  : process.platform === 'darwin'
+    ? 'Ensure pbcopy is available'
+    : 'Install wl-copy or xclip to copy';
 
 function thinkingToEffort(value: string | undefined): 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' {
   const normalized = (value ?? '').trim().toLowerCase();
@@ -278,7 +284,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   const stopped = Promise.withResolvers<null>();
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
-  let outcome: NativeChatResult = { kind: 'quit' };
+  let outcome: NativeChatResult = { kind: 'quit', returnToShell: false };
   let authentication: AgentAuthentication = { terminalMethods: [], logout: false };
   let authenticationKnown = false;
   let authBusy = false;
@@ -840,10 +846,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     closePanel();
   }
 
-  function quit(): void {
-    outcome = { kind: 'quit' };
+  function quit(returnToShell = true): void {
     if (quitting) return;
     quitting = true;
+    outcome = { kind: 'quit', returnToShell };
     clearTimeout(toastTimer);
     toastTimer = undefined;
     clearInterval(taskPollTimer);
@@ -1143,19 +1149,23 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     renderController.scheduleRender(busy, render);
   }
 
+  function terminateExternal(): void {
+    quit(false);
+  }
+
   function terminate(): void {
     process.exitCode = 143;
-    quit();
+    quit(false);
   }
 
   function interrupt(): void {
     process.exitCode = 130;
-    quit();
+    quit(true);
   }
 
   function inputError(): void {
     process.exitCode = 1;
-    quit();
+    quit(false);
   }
 
   function answer(permission: PermissionPrompt, optionId: string | null): void {
@@ -1422,7 +1432,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       const handoffSessionId = stateManager.activeSessionId || undefined;
       if (changeAccount) await connected?.logout();
       if (quitting) return;
-      quit();
+      quit(false);
       outcome = { kind: 'login', method, draft: stateManager.getActive().draft, ...(handoffSessionId ? { previousSessionId: handoffSessionId } : {}) };
     })().catch(error => {
       if (!quitting) panelError = error instanceof Error ? error.message : String(error);
@@ -2658,7 +2668,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     openPanel({
       kind: 'confirm',
       title: 'Run command in Tern split?',
-      detail: `Executes in ${options.cwd} via /bin/sh -lc (review full command below):`,
+      detail: `Executes in ${options.cwd} via ${process.platform === 'win32' ? 'PowerShell' : '/bin/sh -lc'} (review full command below):`,
       code: trimmed,
       codeLang: 'sh',
       actionLabel: 'Run in split',
@@ -4378,7 +4388,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       },
       onCopy: text => {
         void copyToClipboard(text).then(copied => {
-          if (!quitting) showToast(copied ? 'Copied to clipboard' : 'Clipboard unavailable', copied ? undefined : 'Install wl-copy or xclip to copy');
+          if (!quitting) showToast(copied ? 'Copied to clipboard' : 'Clipboard unavailable', copied ? undefined : CLIPBOARD_UNAVAILABLE_HINT);
         });
       },
       onStopTurn: stop,
@@ -4696,7 +4706,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       },
       onCopy(text) {
         void copyToClipboard(text).then(copied => {
-          if (!quitting) showToast(copied ? 'Copied to clipboard' : 'Clipboard utility unavailable', copied ? undefined : 'Install wl-copy or xclip to copy');
+          if (!quitting) showToast(copied ? 'Copied to clipboard' : 'Clipboard utility unavailable', copied ? undefined : CLIPBOARD_UNAVAILABLE_HINT);
         });
       },
       onResend(text) {
@@ -5367,8 +5377,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
               )}
               onClick={() => { if (!permission && !authBusy) openPanel({ kind: 'account' }); }} />
             <seg key="quit" side="right" priority={9} icon="power" text="Quit"
-              title="Quit frontend (Ctrl+Q)"
-              onClick={quit} />
+              title="Quit agy-tern and return to terminal (Ctrl+C)"
+              onClick={() => quit(true)} />
           </status>
           {layout.showKeyLegend && <text key="keys" role="agy.dock.keys" wrap="word">
             <span s="key">Enter</span><span s="muted"> send  </span>
@@ -5380,7 +5390,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             {permission && <><span s="key">Tab/Shift+Tab</span><span s="muted"> choice  </span>
               <span s="key">Ctrl+Y</span><span s="muted"> allow  </span>
               <span s="key">Ctrl+N</span><span s="muted"> deny  </span></>}
-            <span s="key">Ctrl+Q</span><span s="muted"> quit</span>
+            <span s="key">Ctrl+C</span><span s="muted"> quit</span>
           </text>}
         </col>
       </col>,
@@ -5395,12 +5405,12 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
 
   process.on('SIGTERM', terminate);
   process.on('SIGINT', interrupt);
-  process.on('SIGHUP', quit);
+  registerHangupHandler(terminateExternal);
   process.stdout.on('resize', onStdoutResize);
-  process.stdin.on('end', quit);
-  process.stdin.on('close', quit);
+  process.stdin.on('end', terminateExternal);
+  process.stdin.on('close', terminateExternal);
   process.stdin.on('error', inputError);
-  signal.addEventListener('abort', quit, { once: true });
+  signal.addEventListener('abort', terminateExternal, { once: true });
   try {
     session = await connect({ app: 'agy-tern', features: ['edit', 'undo', 'send'], exitHooks: false });
     if (!session) return quitting ? outcome : { kind: 'unavailable' };
@@ -5744,7 +5754,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       }
       renderController.noteVisibleActivity(render);
       const key = input.key;
-      if (((key.ctrl || key.meta) && key.name === 'q') || (key.ctrl && key.name === 'c')) { quit(); continue; }
+      if (((key.ctrl || key.meta) && key.name === 'q') || (key.ctrl && key.name === 'c')) { quit(true); continue; }
       if (key.ctrl && !key.alt && !key.meta && key.name === 'k' && !permissions.length && !authBusy) {
         if (panel?.kind === 'commands') closePanel();
         else openPanel({ kind: 'commands' });
@@ -5824,7 +5834,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
               resolvedProc?.commandLine;
             if (copyText) {
               void copyToClipboard(copyText).then(copied => {
-                if (!quitting) showToast(copied ? 'Copied to clipboard' : 'Clipboard utility unavailable', copied ? undefined : 'Install wl-copy or xclip to copy');
+                if (!quitting) showToast(copied ? 'Copied to clipboard' : 'Clipboard utility unavailable', copied ? undefined : CLIPBOARD_UNAVAILABLE_HINT);
               });
             }
           } else if (!key.ctrl && !key.meta && !key.alt && key.name === 'k' && resolvedProc) {
@@ -5852,7 +5862,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
               : undefined;
             if (copyText !== undefined) {
               void copyToClipboard(copyText).then(copied => {
-                if (!quitting) showToast(copied ? 'Copied to clipboard' : 'Clipboard utility unavailable', copied ? undefined : 'Install wl-copy or xclip to copy');
+                if (!quitting) showToast(copied ? 'Copied to clipboard' : 'Clipboard utility unavailable', copied ? undefined : CLIPBOARD_UNAVAILABLE_HINT);
               });
             }
           } else if (!key.ctrl && !key.meta && !key.alt && key.name === 'l' && item.type === 'diff') {
@@ -6503,11 +6513,16 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     render();
     while (!quitting && !session.closed && surface && !surface.closed) {
       const input = await Promise.race([session.next(), stopped.promise]);
-      if (!input || (input.type === 'key' && (input.key.name === 'escape' ||
-        ((input.key.ctrl || input.key.meta) && input.key.name === 'q') || (input.key.ctrl && input.key.name === 'c')))) break;
+      if (!input) break;
+      if (input.type === 'key' && (input.key.name === 'escape' ||
+        ((input.key.ctrl || input.key.meta) && input.key.name === 'q') || (input.key.ctrl && input.key.name === 'c'))) {
+        process.exitCode = undefined;
+        quit(true);
+        break;
+      }
     }
   } finally {
-    if (!quitting) quit();
+    if (!quitting) quit(false);
     try {
       await persistActiveTranscript();
       await startup;
@@ -6522,12 +6537,13 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         if (surface && !surface.closed) {
           const finalOutcome = outcome as NativeChatResult;
           const handingOff = finalOutcome.kind === 'handoff' || finalOutcome.kind === 'login';
+          const dropToShell = finalOutcome.kind === 'quit' && Boolean(finalOutcome.returnToShell) && shouldDropToShellOnQuit();
           const useNativeChat = (launch?.surfaceMode ?? userPrefs.surfaceMode) === 'native-chat';
           if (handingOff) {
             surface.suspend();
             await surface.close({ keep: false });
-          } else if (useNativeChat) {
-            await surface.close({ keep: true });
+          } else {
+            await surface.close({ keep: useNativeChat && !dropToShell });
           }
         }
         await session?.close();
@@ -6535,12 +6551,12 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       finally {
         process.off('SIGTERM', terminate);
         process.off('SIGINT', interrupt);
-        process.off('SIGHUP', quit);
+        unregisterHangupHandler(terminateExternal);
         process.stdout.off('resize', onStdoutResize);
-        process.stdin.off('end', quit);
-        process.stdin.off('close', quit);
+        process.stdin.off('end', terminateExternal);
+        process.stdin.off('close', terminateExternal);
         process.stdin.off('error', inputError);
-        signal.removeEventListener('abort', quit);
+        signal.removeEventListener('abort', terminateExternal);
         clearTimeout(toastTimer);
         replayCoordinator.dispose();
         renderController?.dispose();

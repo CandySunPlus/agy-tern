@@ -63,14 +63,27 @@ export function cachedPathExists(targetPath: string): boolean {
 
 const CLIPBOARD_TIMEOUT_MS = 2_000;
 
+const WINDOWS_CLIPBOARD_WRITE_SCRIPT = [
+  '$ms = [System.IO.MemoryStream]::new();',
+  '[Console]::OpenStandardInput().CopyTo($ms);',
+  '$v = [System.Text.Encoding]::UTF8.GetString($ms.ToArray());',
+  'if ($v.Length -gt 0) { Set-Clipboard -Value $v } else { $null | clip.exe }',
+].join(' ');
+
 export async function copyToClipboard(text: string): Promise<boolean> {
   const candidates: ReadonlyArray<readonly [string, string[]]> = process.platform === 'darwin'
     ? [['pbcopy', []]]
-    : [
-      ['wl-copy', []],
-      ['xclip', ['-selection', 'clipboard']],
-      ['xsel', ['--clipboard', '--input']],
-    ];
+    : process.platform === 'win32'
+      ? [
+        ['pwsh.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_CLIPBOARD_WRITE_SCRIPT]],
+        ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_CLIPBOARD_WRITE_SCRIPT]],
+        ['clip.exe', []],
+      ]
+      : [
+        ['wl-copy', []],
+        ['xclip', ['-selection', 'clipboard']],
+        ['xsel', ['--clipboard', '--input']],
+      ];
   for (const [cmd, args] of candidates) {
     const bin = Bun.which(cmd);
     if (!bin) continue;
@@ -82,7 +95,7 @@ export async function copyToClipboard(text: string): Promise<boolean> {
         clearTimeout(timer);
         resolve(result);
       };
-      const child = spawn(bin, args, { stdio: ['pipe', 'ignore', 'ignore'] });
+      const child = spawn(bin, args, { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
       const timer = setTimeout(() => {
         try {
           child.kill('SIGTERM');
@@ -93,7 +106,7 @@ export async function copyToClipboard(text: string): Promise<boolean> {
       }, CLIPBOARD_TIMEOUT_MS);
       child.once('error', () => done(false));
       child.once('close', code => done(code === 0));
-      child.stdin.end(text);
+      child.stdin.end(text, 'utf8');
     });
     if (ok) return true;
   }

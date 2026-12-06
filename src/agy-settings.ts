@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -14,6 +13,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { AvailableModelInfo } from './contracts';
+import { chmodSyncBestEffort } from './platform';
 
 const execFileAsync = promisify(execFile);
 
@@ -179,9 +179,9 @@ export function updateAgySettings(
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tempPath = join(dir, `.settings.${process.pid}.${Date.now()}.tmp`);
   writeFileSync(tempPath, `${JSON.stringify(base, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  chmodSync(tempPath, 0o600);
+  chmodSyncBestEffort(tempPath, 0o600);
   renameSync(tempPath, settingsPath);
-  chmodSync(settingsPath, 0o600);
+  chmodSyncBestEffort(settingsPath, 0o600);
   return readAgySettings(settingsPath);
 }
 

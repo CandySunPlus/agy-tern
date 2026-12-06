@@ -10,6 +10,7 @@ import {
   compareSemver,
   detectInstallLocation,
   extractTagFromReleaseUrl,
+  linkLauncher,
   normalizeTag,
   parseSha256Sums,
   resolveLatestTag,
@@ -321,5 +322,25 @@ describe('updater', () => {
       log: () => {},
     })).rejects.toThrow('Unsafe archive entry type');
     expect(readFileSync(join(currentDir, 'dist', 'cli.js'), 'utf8')).toContain('old');
+  });
+
+  test('writes and updates Windows .cmd launcher shims safely with --force checks', () => {
+    const base = makeTempDir();
+    const binDir = join(base, 'bin');
+    const targetCli = 'C:\\Users\\alice\\AppData\\Local\\agy-tern\\data\\current\\dist\\cli.js';
+    const shimPath = linkLauncher(targetCli, binDir, false, 'win32');
+    expect(shimPath).toBe(join(binDir, 'agy-tern.cmd'));
+    expect(readFileSync(shimPath, 'utf8')).toBe(`@echo off\r\nbun "${targetCli}" %*\r\n`);
+
+    // Idempotent repeat call.
+    expect(linkLauncher(targetCli, binDir, false, 'win32')).toBe(shimPath);
+
+    // Unrelated batch file refuses overwrite without force.
+    writeFileSync(shimPath, '@echo off\r\necho custom-tool\r\n', 'utf8');
+    expect(() => linkLauncher(targetCli, binDir, false, 'win32')).toThrow('--force');
+
+    // Overwrites when force is true.
+    linkLauncher(targetCli, binDir, true, 'win32');
+    expect(readFileSync(shimPath, 'utf8')).toBe(`@echo off\r\nbun "${targetCli}" %*\r\n`);
   });
 });

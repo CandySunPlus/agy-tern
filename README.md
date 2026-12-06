@@ -23,16 +23,22 @@ Native [Tern](https://docs.stencil.so/tern/protocol/index.md) terminal frontend 
 
 ## Install (No `git clone` Needed)
 
-Install the latest verified GitHub Release directly into `~/.local/share/agy-tern` and link `~/.local/bin/agy-tern` in one command:
+Install the latest verified GitHub Release directly into `~/.local/share/agy-tern` (macOS/Linux) or `%LOCALAPPDATA%\agy-tern` (Windows):
 
+**macOS & Linux:**
 ```sh
 curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash
 ```
 
+**Windows 11 (PowerShell, no WSL required):**
+```powershell
+irm https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.ps1 | iex
+```
+
 Prerequisites:
-- [Bun](https://bun.sh/) `>= 1.2.22` (pass `AGY_TERN_INSTALL_BUN=1` before `curl` if you want the installer to set up Bun automatically)
+- [Bun](https://bun.sh/) `>= 1.2.22` (pass `AGY_TERN_INSTALL_BUN=1` to auto-install Bun on Linux/macOS/Windows)
 - Official Antigravity CLI (`agy`) with `agy acp` support
-- [Tern](https://docs.stencil.so/tern/protocol/index.md) terminal with Surface Protocol support (non-Tern terminals automatically fall back to `agy --sandbox`)
+- [Tern](https://docs.stencil.so/tern/protocol/index.md) terminal with Surface Protocol support (non-Tern terminals automatically fall back to `agy --sandbox`; Windows uses Tern's bundled ConPTY with `OSC 877` transport)
 
 Sign in once through `agy` (`agy acp --login`, or inside `/account` on first launch), then start inside any project directory:
 
@@ -45,7 +51,7 @@ agy-tern
 
 - **Install a specific release tag**:
   ```sh
-  curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash -s -- --version v0.2.0
+  curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash -s -- --version v3.1.0
   ```
 - **Install from a local git clone**:
   ```sh
@@ -53,10 +59,14 @@ agy-tern
   cd agy-tern
   ./scripts/install.sh
   ```
+  On Windows PowerShell inside a clone: `.\scripts\install.ps1 [-ConfigureTern] [-Force]`
 - **Uninstall**:
   ```sh
   curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash -s -- --uninstall
   ```
+  On Windows PowerShell: `.\scripts\install.ps1 -Uninstall`
+- **Returning to a terminal on `Ctrl+C` or `Quit`**: When Tern launches `agy-tern` directly via `agent_command` or `tern new tab` (without a parent shell), pressing `Ctrl+C`, clicking `Quit`, or running `/quit` closes the surface and hands the pane to your interactive shell (`$SHELL`, `pwsh.exe`, `powershell.exe`, or `cmd.exe`) instead of closing the pane. Set `AGY_TERN_NO_SHELL_FALLBACK=1` to exit directly without spawning a shell. (Note: if Tern maps `ctrl+q` to `close_session` in `settings.json`, Tern handles that shortcut at the window level before it reaches `agy-tern`.)
+- **Windows clipboard & bridge plugin**: Clipboard copy/paste (`Ctrl+V` screenshots and text) works via PowerShell / `clip.exe` without external tools. `scripts/install.ps1` installs `agy-tern-bridge` into `%APPDATA%\Tern\plugins\agy-tern-bridge` and `-ConfigureTern` updates `%APPDATA%\Tern\settings.json`.
 - **`agy-tern: command not found`**: Add `~/.local/bin` to your shell `PATH`:
   ```sh
   export PATH="$HOME/.local/bin:$PATH"
@@ -220,8 +230,8 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 | --- | --- | --- |
 | Linux (`x86_64` / `arm64`) | Verified | Primary development target; full unit + PTY Tern E2E CI suite (`wl-copy`/`wl-paste` or `xclip`) |
 | macOS (`darwin`) | Experimental | Unit tests & production build verified on `macos-latest` CI; uses `pbcopy` and `pngpaste`; interactive Tern checks unverified in CI |
+| Windows 11 (native) | Supported (Experimental) | Uses `@stencil-hq/tern` `OSC 877` ConPTY transport, PowerShell clipboard, `.cmd` spawn shims, `scripts/install.ps1`, and interactive shell fallback; typecheck, bundle build, and cross-platform unit suite verified on `windows-latest` CI |
 | Windows (via WSL2) | Supported | Run inside WSL2 Linux with Bun, `agy`, and Tern |
-| Windows (native) | Unsupported | Relies on POSIX PTYs, POSIX `/bin/sh -lc` splits, and Unix terminal utilities |
 
 ---
 
@@ -230,7 +240,7 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, and c
 - **Subprocess isolation boundary**: `agy-tern` passes `--sandbox` to `agy acp --sandbox`, does not implement its own filesystem or terminal RPC servers, and never passes permission-bypass flags. Requesting `--sandbox` does not verify OS-level kernel containment unless enforced by `agy` on your host.
 - **Zero credential storage**: No tokens, OAuth state, or account pools are stored by `agy-tern`. Official login/logout modifies `agy`'s shared authentication across CLI, Desktop App, and IDE extensions.
 - **Explicit approvals**: Tool permission prompts allow only `allow_once` or `reject_once` choices using server-provided option IDs. Pre-existing `agy` allow rules still apply inside the backend subprocess.
-- **Local XDG state (`0700` dir / `0600` file)**: UI preferences (`prefs.json`), private session labels (`session-names/`), prompt history (`prompt-history/`), sanitized UI transcript snapshots (`transcripts/`), prompt templates (`templates/`), and passive update check cache (`update-check.json`) live under `$XDG_STATE_HOME/agy-tern/` (default `~/.local/state/agy-tern/`). Standalone releases install under `$XDG_DATA_HOME/agy-tern/` (default `~/.local/share/agy-tern/`).
+- **Local state & release storage (`0700` dir / `0600` file on POSIX)**: UI preferences (`prefs.json`), private session labels (`session-names/`), prompt history (`prompt-history/`), sanitized UI transcript snapshots (`transcripts/`), prompt templates (`templates/`), workspace presets (`profiles.json`), and passive update check cache (`update-check.json`) live under `$XDG_STATE_HOME/agy-tern/` (default `~/.local/state/agy-tern/`, or `%LOCALAPPDATA%\agy-tern\state` on Windows). Standalone releases install under `$XDG_DATA_HOME/agy-tern/` (default `~/.local/share/agy-tern/`, or `%LOCALAPPDATA%\agy-tern\data` on Windows).
 
 ---
 

@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import {
-  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -16,10 +15,15 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import pkg from '../package.json';
+import {
+  chmodSyncBestEffort,
+  defaultAgyTernBinDir,
+  defaultAgyTernDataDir,
+  defaultAgyTernStateDir,
+} from './platform';
 
 const execFileAsync = promisify(execFile);
 
@@ -160,22 +164,15 @@ export function sha256Hex(buffer: Uint8Array): string {
 }
 
 export function defaultDataDir(): string {
-  const xdgData = process.env.XDG_DATA_HOME;
-  return resolve(
-    xdgData && isAbsolute(xdgData) ? xdgData : join(homedir(), '.local', 'share'),
-    'agy-tern',
-  );
+  return defaultAgyTernDataDir();
 }
 
 export function defaultBinDir(): string {
-  const xdgBin = process.env.XDG_BIN_HOME;
-  return resolve(xdgBin && isAbsolute(xdgBin) ? xdgBin : join(homedir(), '.local', 'bin'));
+  return defaultAgyTernBinDir();
 }
 
 function defaultUpdateCachePath(): string {
-  const xdgState = process.env.XDG_STATE_HOME;
-  const base = resolve(xdgState && isAbsolute(xdgState) ? xdgState : join(homedir(), '.local', 'state'), 'agy-tern');
-  return join(base, 'update-check.json');
+  return join(defaultAgyTernStateDir(), 'update-check.json');
 }
 
 /** Determine whether the active binary runs from a git checkout or a standalone release directory. */
@@ -236,9 +233,32 @@ export async function resolveLatestTag(opts?: {
   return normalizeTag(payload.tag_name);
 }
 
-function linkLauncher(targetCli: string, binDir: string, force: boolean): string {
+/** Create or update the launcher symlink (or Windows `.cmd` shim) in `binDir`. */
+export function linkLauncher(
+  targetCli: string,
+  binDir: string,
+  force: boolean,
+  platform: NodeJS.Platform = process.platform,
+): string {
   mkdirSync(binDir, { recursive: true });
-  chmodSync(targetCli, 0o755);
+  chmodSyncBestEffort(targetCli, 0o755, platform);
+  if (platform === 'win32') {
+    const shimPath = join(binDir, 'agy-tern.cmd');
+    const escapedTarget = targetCli.replace(/"/g, '""');
+    const shimBody = `@echo off\r\nbun "${escapedTarget}" %*\r\n`;
+    if (existsSync(shimPath)) {
+      const existing = readFileSync(shimPath, 'utf8');
+      if (existing === shimBody) return shimPath;
+      if (!force) {
+        const looksOurs = /["'][^"']*cli\.js["']\s+%\*/i.test(existing);
+        if (!looksOurs) {
+          throw new Error(`${shimPath} exists and does not look like an agy-tern launcher. Re-run with --force to replace it.`);
+        }
+      }
+    }
+    writeFileSync(shimPath, shimBody, 'utf8');
+    return shimPath;
+  }
   const linkPath = join(binDir, 'agy-tern');
   try {
     const st = lstatSync(linkPath);

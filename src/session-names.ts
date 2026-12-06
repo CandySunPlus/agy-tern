@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, open, readdir, readFile, rename, rm, unlink } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { mkdir, open, readdir, readFile, rename, rm, unlink } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
+import { chmodBestEffort, defaultAgyTernStateDir } from './platform';
 
 function normalizeName(name: string): string {
   if (!name.isWellFormed() || /[\p{Cc}\u2028\u2029]/u.test(name)) {
@@ -20,11 +20,7 @@ export class SessionNames {
 
   constructor(cwd: string, stateDirectory?: string) {
     this.cwd = resolve(cwd);
-    const xdgState = process.env.XDG_STATE_HOME;
-    this.directory = resolve(stateDirectory ?? join(
-      xdgState && isAbsolute(xdgState) ? xdgState : join(homedir(), '.local', 'state'),
-      'agy-tern', 'session-names',
-    ));
+    this.directory = resolve(stateDirectory ?? join(defaultAgyTernStateDir(), 'session-names'));
   }
 
   private runSerialized<T>(fn: () => Promise<T>): Promise<T> {
@@ -94,12 +90,12 @@ export class SessionNames {
         return;
       }
       await mkdir(this.directory, { recursive: true, mode: 0o700 });
-      await chmod(this.directory, 0o700);
+      await chmodBestEffort(this.directory, 0o700);
       const temporary = join(this.directory, `${randomUUID()}.tmp`);
       const file = await open(temporary, 'wx', 0o600);
       try {
         try {
-          await file.chmod(0o600);
+          if (process.platform !== 'win32') await file.chmod(0o600);
           await file.writeFile(name, 'utf8');
         } finally {
           await file.close();

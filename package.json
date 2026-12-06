@@ -1,6 +1,6 @@
 {
   "name": "agy-tern",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -26,7 +26,7 @@
   "scripts": {
     "start": "bun src/cli.tsx",
     "doctor": "bun run src/cli.tsx --doctor",
-    "build": "rm -rf dist && bun build src/cli.tsx --target=bun --outdir dist --splitting",
+    "build": "bun -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true })\" && bun build src/cli.tsx --target=bun --outdir dist --splitting",
     "bench": "bun run scripts/bench.ts",
     "setup": "bash ./scripts/install.sh",
     "typecheck": "tsc --noEmit",

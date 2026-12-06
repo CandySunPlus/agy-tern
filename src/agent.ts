@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { buildSpawnSpec } from './platform';
 import type { Readable, Writable } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
 import {
@@ -186,10 +187,13 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
     ...(options.agentName ? ['--agent', options.agentName] : []),
     ...(options.logFile ? ['--log-file', options.logFile] : []),
   ];
-  const child = spawn(executable, acpArgs, {
+  const spec = buildSpawnSpec(executable, acpArgs);
+  const child = spawn(spec.command, spec.args, {
     cwd,
     stdio: ['pipe', 'pipe', 'pipe'],
     detached: processGroup,
+    windowsHide: true,
+    windowsVerbatimArguments: spec.windowsVerbatimArguments,
   });
   const ended = Promise.withResolvers<void>();
   const permissions = new Map<string, (optionId: string | null) => void>();

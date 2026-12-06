@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { createIsolatedEnv, type IsolatedEnv } from './harness/cli-runner';
 import { TspHarness } from './harness/tsp-emulator';
@@ -514,4 +514,81 @@ describe('agy-tern native Tern E2E smoke', () => {
     const closed = await harness.waitForExit(5_000);
     expect(closed.exitCode).toBe(0);
   }, 30_000);
+
+  test('exits cleanly with code 0 on Ctrl+C when AGY_TERN_NO_SHELL_FALLBACK=1', async () => {
+    const iso: IsolatedEnv = await createIsolatedEnv({
+      prefix: 'agy-e2e-ctrlc-',
+    });
+    cleanups.push(() => iso.cleanup());
+
+    const harness = await TspHarness.launch({
+      agyPath: E2E_AGENT_PATH,
+      isolatedEnv: iso,
+      cols: 100,
+      rows: 30,
+    });
+    cleanups.push(async () => { await harness.close(); });
+
+    await harness.waitForReady({ timeoutMs: 8_000 });
+    harness.sendKey('ctrl+c');
+    const closed = await harness.waitForExit(5_000);
+    expect(closed.exitCode).toBe(0);
+  }, 20_000);
+
+  test('drops into SHELL on Ctrl+C and Quit click when launched without a parent shell', async () => {
+    const iso: IsolatedEnv = await createIsolatedEnv({
+      prefix: 'agy-e2e-handoff-',
+    });
+    cleanups.push(() => iso.cleanup());
+
+    const shellScript = join(iso.root, 'mock-shell.sh');
+    const ctrlCMarker = join(iso.root, 'handoff-ctrlc.txt');
+    const quitMarker = join(iso.root, 'handoff-quit.txt');
+    writeFileSync(
+      shellScript,
+      '#!/bin/sh\npwd > "$AGY_TEST_HANDOFF_MARKER"\nexit 0\n',
+      'utf8',
+    );
+    chmodSync(shellScript, 0o755);
+
+    const h1 = await TspHarness.launch({
+      agyPath: E2E_AGENT_PATH,
+      isolatedEnv: iso,
+      cols: 100,
+      rows: 30,
+      env: {
+        AGY_TERN_NO_SHELL_FALLBACK: undefined,
+        SHELL: shellScript,
+        AGY_TEST_HANDOFF_MARKER: ctrlCMarker,
+      },
+    });
+    cleanups.push(async () => { await h1.close(); });
+    await h1.waitForReady({ timeoutMs: 8_000 });
+    h1.sendKey('ctrl+c');
+    const closed1 = await h1.waitForExit(5_000);
+    expect(closed1.exitCode).toBe(0);
+    expect(existsSync(ctrlCMarker)).toBe(true);
+    expect(readFileSync(ctrlCMarker, 'utf8').trim()).toBe(iso.cwd);
+
+    const h2 = await TspHarness.launch({
+      agyPath: E2E_AGENT_PATH,
+      isolatedEnv: iso,
+      cols: 100,
+      rows: 30,
+      env: {
+        AGY_TERN_NO_SHELL_FALLBACK: undefined,
+        SHELL: shellScript,
+        AGY_TEST_HANDOFF_MARKER: quitMarker,
+      },
+    });
+    cleanups.push(async () => { await h2.close(); });
+    await h2.waitForReady({ timeoutMs: 8_000 });
+    const quitSeg = h2.findByKind('seg', 'dock').find(node => node.id.endsWith('.quit'));
+    expect(quitSeg).toBeDefined();
+    h2.sendAction(quitSeg!.id, 'click');
+    const closed2 = await h2.waitForExit(5_000);
+    expect(closed2.exitCode).toBe(0);
+    expect(existsSync(quitMarker)).toBe(true);
+    expect(readFileSync(quitMarker, 'utf8').trim()).toBe(iso.cwd);
+  }, 25_000);
 });

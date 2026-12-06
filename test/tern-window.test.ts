@@ -97,6 +97,34 @@ exit 0
     });
     expect(badAcctSplit.ok).toBe(false);
 
+    const winCmdRes = await runCommandInTernSplit(dir, 'bun test', {
+      block: '@focused',
+      ternBin: fakeTern,
+      platform: 'win32',
+    });
+    expect(winCmdRes).toEqual({ ok: true, target: 'bun test' });
+    expect(await readFile(logFile, 'utf8')).toContain(`split @focused right --cwd ${dir} --keep-open --`);
+    expect(await readFile(logFile, 'utf8')).toContain('-NoLogo -Command bun test');
+
+    const winAcctSplit = await openOfficialAgyInTernSplit(dir, {
+      executable: 'C:\\tools\\agy.cmd',
+      accountHint: 'dev@example.com',
+      block: '@focused',
+      ternBin: fakeTern,
+      platform: 'win32',
+    });
+    expect(winAcctSplit.ok).toBe(true);
+    expect(await readFile(logFile, 'utf8')).toContain("powershell.exe -NoLogo -Command $env:AGY_ACCOUNT='dev@example.com'; & 'C:\\tools\\agy.cmd' --sandbox");
+
+    const winCmdExecSplit = await openOfficialAgyInTernSplit(dir, {
+      executable: 'C:\\tools\\agy.cmd',
+      block: '@focused',
+      ternBin: fakeTern,
+      platform: 'win32',
+    });
+    expect(winCmdExecSplit.ok).toBe(true);
+    expect(await readFile(logFile, 'utf8')).toContain('cmd.exe /d /s /c "C:\\tools\\agy.cmd --sandbox"');
+
     expect(() => startAgyMicServe('agy', dir, '0.0.0.0:4713')).toThrow('loopback');
   });
 
@@ -161,6 +189,17 @@ exit 0
     });
     expect(opened.ok).toBe(true);
     expect(calls[0]).toEqual({ cmd: 'xdg-open', args: ['https://accounts.google.com/o/oauth2/v2/auth'] });
+
+    const winOpened = await openExternalUrl('https://accounts.google.com/o/oauth2/v2/auth', {
+      platform: 'win32',
+      hasCommand: () => false,
+      exec: async (cmd, args) => { calls.push({ cmd, args }); },
+    });
+    expect(winOpened.ok).toBe(true);
+    expect(calls[1]).toEqual({
+      cmd: 'rundll32.exe',
+      args: ['url.dll,FileProtocolHandler', 'https://accounts.google.com/o/oauth2/v2/auth'],
+    });
 
     const blocked = await openExternalUrl('file:///etc/passwd', {
       platform: 'linux',

@@ -452,6 +452,12 @@ describe('ui formatting helpers', () => {
     expect(formatCompactWorkspacePath('/home/me/Code/repo', 30, '/home/me')).toBe('~/Code/repo');
     expect(formatCompactWorkspacePath('/home/me/Code/github.com/org/very-long-repo-name', 28, '/home/me'))
       .toContain('very-long-repo-name');
+    expect(formatCompactWorkspacePath('C:\\Users\\alice\\Projects\\demo', 34, 'C:\\Users\\alice')).toBe('~/Projects/demo');
+    expect(formatCompactWorkspacePath('C:\\Work\\very\\long\\project\\my-app', 24, 'C:\\Users\\alice'))
+      .toBe('C:/.../project/my-app');
+    if (process.platform === 'win32') {
+      expect(formatPathLabel('C:\\Users\\alice\\docs\\a.ts', 'C:\\Users\\alice\\repo', 'C:\\Users\\alice')).toBe('~/docs/a.ts');
+    }
 
     const pluginMsg = 'Sign in below:\n\n<plugin-card catalog-id="gdrive"></plugin-card>\n<plugin-card catalog-id="gdocs" />\n<plugin-card catalog-id="gdrive"></plugin-card>';
     expect(extractPluginCards(pluginMsg)).toEqual([{ catalogId: 'gdrive' }, { catalogId: 'gdocs' }]);

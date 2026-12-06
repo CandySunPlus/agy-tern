@@ -2,6 +2,20 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [3.1.0] - 2026-12-06
+
+### Fixed
+- **Return to Interactive Terminal on `Ctrl+C` and `Quit`**:
+  - Added cross-platform parent process inspection and interactive shell handoff (`detectParentProcessName`, `shouldDropToShellOnQuit`, `resolveInteractiveShell`, `spawnInteractiveShell`) in [src/platform.ts](src/platform.ts) wired into [src/cli.tsx](src/cli.tsx) and [src/ui.tsx](src/ui.tsx). When launched directly inside a Tern pane (e.g., via `agent_command` or `tern new tab` without a parent shell), `Ctrl+C`, clicking `Quit`, or `/quit` tears down the TSP surface cleanly (`keep: false`) and hands the pane to the user's interactive shell instead of closing the pane. Set `AGY_TERN_NO_SHELL_FALLBACK=1` to exit directly without spawning a shell.
+  - Guarded `quit()` against re-entrant `AbortController` `abort` listener overwrites in [src/ui.tsx](src/ui.tsx) so `returnToShell: true` is preserved on `Ctrl+C` and `Quit` clicks, while external pane closes (`SIGTERM`, `SIGHUP`, stdin EOF) still exit cleanly without spawning a shell.
+
+### Added
+- **Native Windows 11 Support (No WSL Required)**:
+  - Verified `@stencil-hq/tern@0.2.0` ConPTY `OSC 877` transport support and ported subprocess spawning (`buildSpawnSpec`, `quoteWindowsCmdArg` for `.cmd`/`.bat` shims, `windowsHide: true`), SIGHUP registration guards, and Windows `LocalAppData`/`AppData` paths across [src/agent.ts](src/agent.ts), [src/auth.ts](src/auth.ts), [src/extensions.ts](src/extensions.ts), [src/reports.ts](src/reports.ts), [src/tern-window.ts](src/tern-window.ts), [src/prefs.ts](src/prefs.ts), [src/history.ts](src/history.ts), [src/templates.ts](src/templates.ts), [src/session-names.ts](src/session-names.ts), [src/workspace-profiles.ts](src/workspace-profiles.ts), [src/agy-settings.ts](src/agy-settings.ts), and [src/updater.ts](src/updater.ts) (generating `agy-tern.cmd` launchers in `linkLauncher`).
+  - Added PowerShell `Set-Clipboard` / `Get-Clipboard` / `System.Windows.Forms.Clipboard` image and UTF-8 text support in [src/transcript-view.tsx](src/transcript-view.tsx) and [src/files.ts](src/files.ts), Windows path formatting in [src/ui-format.ts](src/ui-format.ts), and `Get-CimInstance Win32_Process` + `taskkill.exe` task monitoring in [src/task-monitor.ts](src/task-monitor.ts).
+  - Updated Tern companion bridge [window.luau](tern-plugin/agy-tern-bridge/window.luau) and [host.luau](tern-plugin/agy-tern-bridge/host.luau) with `tern.runtime.os == "windows"` clipboard detection and cross-platform path handling.
+  - Added native Windows PowerShell installer [scripts/install.ps1](scripts/install.ps1), `verify-windows` CI job in [.github/workflows/ci.yml](.github/workflows/ci.yml), release bundling in [.github/workflows/release.yml](.github/workflows/release.yml), and unit/E2E coverage in [test/platform.test.ts](test/platform.test.ts) and existing suites.
+
 ## [3.0.0] - 2026-12-06
 
 ### Added

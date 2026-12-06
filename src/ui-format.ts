@@ -300,14 +300,22 @@ export function buildUnifiedDiffHunks(oldText: string, newText: string, contextL
 /** Prefer a workspace-relative path label when inside cwd; normalize external `../` paths cleanly. */
 export function formatPathLabel(filePath: string, cwd: string, homeDir = homedir()): string {
   if (!filePath) return filePath;
-  const normalizedHome = homeDir.replace(/\/+$/, '');
-  const shortenHome = (absPath: string): string =>
-    normalizedHome && (absPath === normalizedHome || absPath.startsWith(`${normalizedHome}/`))
-      ? `~${absPath.slice(normalizedHome.length)}`
-      : absPath;
+  const homeSlash = homeDir.replace(/\\/g, '/').replace(/\/+$/, '');
+  const shortenHome = (absPath: string): string => {
+    const absSlash = absPath.replace(/\\/g, '/');
+    if (!homeSlash) return absPath;
+    const isWinHome = /^[A-Za-z]:(?:\/|$)/.test(homeSlash);
+    const cmpAbs = isWinHome ? absSlash.toLowerCase() : absSlash;
+    const cmpHome = isWinHome ? homeSlash.toLowerCase() : homeSlash;
+    if (cmpAbs === cmpHome) return '~';
+    if (cmpAbs.startsWith(`${cmpHome}/`)) {
+      return `~${absSlash.slice(homeSlash.length)}`;
+    }
+    return absPath;
+  };
 
   if (!isAbsolute(filePath)) {
-    if (!filePath.startsWith('../') && filePath !== '..') return filePath;
+    if (!filePath.startsWith('../') && !filePath.startsWith('..\\') && filePath !== '..') return filePath;
     const resolved = resolve(cwd, filePath);
     const relFromResolved = relative(cwd, resolved);
     if (!relFromResolved) return '.';
@@ -322,14 +330,19 @@ export function formatPathLabel(filePath: string, cwd: string, homeDir = homedir
 
 /** Compact an absolute directory path (substituting `~` for home) for narrow chatbox headers. */
 export function formatCompactWorkspacePath(cwd: string, maxChars = 34, homeDir = homedir()): string {
-  const normalizedHome = homeDir.replace(/\/+$/, '');
-  const withTilde = normalizedHome && (cwd === normalizedHome || cwd.startsWith(`${normalizedHome}/`))
-    ? `~${cwd.slice(normalizedHome.length)}`
-    : cwd;
+  const homeSlash = homeDir.replace(/\\/g, '/').replace(/\/+$/, '');
+  const cwdSlash = cwd.replace(/\\/g, '/').replace(/\/+$/, '') || cwd.replace(/\\/g, '/');
+  const isWinHome = /^[A-Za-z]:(?:\/|$)/.test(homeSlash);
+  const cmpCwd = isWinHome ? cwdSlash.toLowerCase() : cwdSlash;
+  const cmpHome = isWinHome ? homeSlash.toLowerCase() : homeSlash;
+  const withTilde = homeSlash.length > 0 && (cmpCwd === cmpHome || cmpCwd.startsWith(`${cmpHome}/`))
+    ? `~${cwdSlash.slice(homeSlash.length)}`
+    : cwdSlash;
   if (withTilde.length <= maxChars) return withTilde;
   const parts = withTilde.split('/').filter(Boolean);
   if (parts.length <= 2) return `...${withTilde.slice(-(Math.max(8, maxChars - 3)))}`;
-  const prefix = parts[0] === '~' ? '~/' : '/';
+  const rootPrefix = /^[A-Za-z]:$/.test(parts[0] ?? '') ? `${parts[0]}/` : '/';
+  const prefix = parts[0] === '~' ? '~/' : rootPrefix;
   const tail = parts.slice(-2).join('/');
   const compact = `${prefix}.../${tail}`;
   if (compact.length <= maxChars) return compact;
@@ -475,7 +488,7 @@ export function summarizeToolCall(
     !hasDiff && !failed && !hasContent && !hasOutput;
 
   const rawTitle = (call.title ?? call.toolCallId).trim().replace(
-    /(?:\.\.\/){3,}[^\s)]+/g,
+    /(?:\.\.[/\\]){3,}[^\s)]+/g,
     match => formatPathLabel(match, cwd),
   );
   const isExecute = name === 'bash' || call.kind === 'execute';
