@@ -218,16 +218,12 @@
     });
   }
 
-  // 2. Theme toggle + resolved theme helper
+  // 2. Theme Toggle (Default: Deep Obsidian Dark)
   const themeToggle = document.getElementById("theme-toggle");
   const themeLabel = document.getElementById("theme-label");
 
   function resolvedTheme() {
-    const explicit = document.documentElement.dataset.theme;
-    if (explicit === "dark" || explicit === "light") return explicit;
-    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
+    return document.documentElement.dataset.theme === "light" ? "light" : "dark";
   }
 
   function syncThemeButton() {
@@ -241,32 +237,55 @@
 
   syncThemeButton();
 
-  // 3. Ambient Dual-Theme Canvas (reads CSS custom properties directly)
+  // 3. Antigravity Magnetic Particle Field + Specular Pointer Tracking
   const canvas = document.getElementById("ambient-canvas");
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const colorSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  const finePointerQuery = window.matchMedia("(hover: hover) and (pointer: fine)");
+  const spotlightEls = Array.from(document.querySelectorAll("[data-spotlight]"));
+
+  function updateSpotlights(clientX, clientY) {
+    if (!finePointerQuery.matches || reducedMotionQuery.matches) return;
+    for (const el of spotlightEls) {
+      const rect = el.getBoundingClientRect();
+      if (
+        clientX >= rect.left - 120 &&
+        clientX <= rect.right + 120 &&
+        clientY >= rect.top - 120 &&
+        clientY <= rect.bottom + 120
+      ) {
+        el.style.setProperty("--mx", `${Math.round(clientX - rect.left)}px`);
+        el.style.setProperty("--my", `${Math.round(clientY - rect.top)}px`);
+      }
+    }
+  }
 
   if (canvas && canvas.getContext) {
     const ctx = canvas.getContext("2d");
 
-    function readTokenPalette() {
+    function readVisualTokens() {
       const cs = getComputedStyle(document.documentElement);
-      return [
-        cs.getPropertyValue("--particle-1").trim() || "currentColor",
-        cs.getPropertyValue("--particle-2").trim() || "currentColor",
-        cs.getPropertyValue("--particle-3").trim() || "currentColor",
-        cs.getPropertyValue("--particle-4").trim() || "currentColor",
-        cs.getPropertyValue("--particle-5").trim() || "currentColor",
-      ];
+      return {
+        palette: [
+          cs.getPropertyValue("--particle-1").trim() || "currentColor",
+          cs.getPropertyValue("--particle-2").trim() || "currentColor",
+          cs.getPropertyValue("--particle-3").trim() || "currentColor",
+          cs.getPropertyValue("--particle-4").trim() || "currentColor",
+          cs.getPropertyValue("--particle-5").trim() || "currentColor",
+        ],
+        aura: cs.getPropertyValue("--cursor-aura").trim() || "transparent",
+      };
     }
 
-    let palette = readTokenPalette();
+    let tokens = readVisualTokens();
     let vw = 0;
     let vh = 0;
-    let pointerX = 0.5;
-    let pointerY = 0.35;
-    let smoothX = 0.5;
-    let smoothY = 0.35;
+    let targetX = -9999;
+    let targetY = -9999;
+    let smoothX = 0;
+    let smoothY = 0;
+    let hasMoved = false;
+    let pointerActive = false;
+    let pointerSpeed = 0;
     let rafId = 0;
 
     function seeded(i, salt) {
@@ -274,29 +293,18 @@
       return x - Math.floor(x);
     }
 
-    const lightParticles = Array.from({ length: 180 }, function (_, i) {
+    const dashes = Array.from({ length: 210 }, function (_, i) {
       return {
-        angle: (i / 180) * Math.PI * 2 + seeded(i, 1) * 0.14,
-        radiusFactor: 0.34 + seeded(i, 2) * 0.56,
-        speed: (seeded(i, 3) > 0.5 ? 1 : -1) * (0.00018 + seeded(i, 4) * 0.00032),
+        angle: (i / 210) * Math.PI * 2 + seeded(i, 1) * 0.16,
+        ring: 0.28 + seeded(i, 2) * 0.62,
+        omega: (seeded(i, 3) > 0.5 ? 1 : -1) * (0.00014 + seeded(i, 4) * 0.00024),
         len: 4 + seeded(i, 5) * 9,
-        alpha: 0.22 + seeded(i, 6) * 0.44,
+        alpha: 0.18 + seeded(i, 6) * 0.42,
         slot: i % 5,
-      };
-    });
-
-    const darkParticles = Array.from({ length: 380 }, function (_, i) {
-      const band = i < 260;
-      const sx = band ? seeded(i, 11) * 0.78 : seeded(i, 12);
-      const sy = band ? 0.28 + sx * 0.7 + seeded(i, 13) * 0.46 : seeded(i, 14);
-      return {
-        x: sx,
-        y: Math.min(1.04, sy),
-        vx: 0.00004 + seeded(i, 15) * 0.00011,
-        vy: -(0.00005 + seeded(i, 16) * 0.00013),
-        size: band ? 1.3 + seeded(i, 17) * 2.0 : 1.0 + seeded(i, 18) * 1.4,
-        alpha: band ? 0.30 + seeded(i, 19) * 0.52 : 0.14 + seeded(i, 20) * 0.32,
-        slot: band ? i % 3 : 3,
+        ox: 0,
+        oy: 0,
+        vx: 0,
+        vy: 0,
       };
     });
 
@@ -307,60 +315,90 @@
       canvas.width = Math.max(1, Math.floor(vw * dpr));
       canvas.height = Math.max(1, Math.floor(vh * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (!hasMoved) {
+        smoothX = vw * 0.5;
+        smoothY = vh * 0.36;
+      }
     }
 
     function drawFrame(now, animate) {
       ctx.clearRect(0, 0, vw, vh);
-      smoothX += (pointerX - smoothX) * 0.06;
-      smoothY += (pointerY - smoothY) * 0.06;
-
-      const theme = resolvedTheme();
       const t = now || 0;
 
-      if (theme === "light") {
-        const cx = vw * (0.5 + (smoothX - 0.5) * 0.06);
-        const cy = vh * (0.42 + (smoothY - 0.5) * 0.05);
-        const scale = Math.max(vw, vh) * 0.68;
-
-        ctx.lineCap = "round";
-        for (let i = 0; i < lightParticles.length; i += 1) {
-          const p = lightParticles[i];
-          const a = p.angle + (animate ? t * p.speed : 0);
-          const dist = p.radiusFactor * scale;
-          const x = cx + Math.cos(a) * dist;
-          const y = cy + Math.sin(a) * dist * 0.86;
-          if (x < -24 || x > vw + 24 || y < -24 || y > vh + 24) continue;
-          const tangent = a + Math.PI / 2;
-          const dx = Math.cos(tangent) * p.len * 0.5;
-          const dy = Math.sin(tangent) * p.len * 0.5;
-
-          ctx.globalAlpha = p.alpha;
-          ctx.strokeStyle = palette[p.slot];
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(x - dx, y - dy);
-          ctx.lineTo(x + dx, y + dy);
-          ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
+      if (pointerActive) {
+        const dxp = targetX - smoothX;
+        const dyp = targetY - smoothY;
+        smoothX += dxp * 0.14;
+        smoothY += dyp * 0.14;
+        pointerSpeed = Math.min(1, Math.hypot(dxp, dyp) / 60);
       } else {
-        const offsetX = (smoothX - 0.5) * 18;
-        const offsetY = (smoothY - 0.5) * 14;
-        for (let i = 0; i < darkParticles.length; i += 1) {
-          const p = darkParticles[i];
-          if (animate) {
-            p.x = (p.x + p.vx + 1.05) % 1.05;
-            p.y = p.y + p.vy;
-            if (p.y < -0.05) p.y = 1.04;
-          }
-          const x = p.x * vw - offsetX;
-          const y = p.y * vh - offsetY;
-          ctx.globalAlpha = p.alpha;
-          ctx.fillStyle = palette[p.slot];
-          ctx.fillRect(x, y, p.size, p.size);
-        }
-        ctx.globalAlpha = 1;
+        pointerSpeed *= 0.92;
       }
+
+      if (pointerActive && animate && tokens.aura !== "transparent") {
+        const grad = ctx.createRadialGradient(smoothX, smoothY, 0, smoothX, smoothY, 340);
+        grad.addColorStop(0, tokens.aura);
+        grad.addColorStop(1, "transparent");
+        ctx.fillStyle = grad;
+        ctx.fillRect(smoothX - 340, smoothY - 340, 680, 680);
+      }
+
+      const cx = vw * 0.5 + (smoothX - vw * 0.5) * 0.035;
+      const cy = vh * 0.42 + (smoothY - vh * 0.5) * 0.025;
+      const maxSpan = Math.max(vw, vh) * 0.66;
+      const influenceRadius = 220;
+
+      ctx.lineCap = "round";
+      for (let i = 0; i < dashes.length; i += 1) {
+        const p = dashes[i];
+        const a = p.angle + (animate ? t * p.omega : 0);
+        const dist = p.ring * maxSpan;
+        const baseX = cx + Math.cos(a) * dist;
+        const baseY = cy + Math.sin(a) * dist * 0.86;
+
+        let boostAlpha = 0;
+        if (animate && pointerActive) {
+          const rx = baseX + p.ox - smoothX;
+          const ry = baseY + p.oy - smoothY;
+          const d = Math.hypot(rx, ry);
+          if (d > 1 && d < influenceRadius) {
+            const falloff = 1 - d / influenceRadius;
+            const repulse = falloff * falloff * (1.8 + pointerSpeed * 2.4);
+            const swirl = falloff * 1.15;
+            p.vx += (rx / d) * repulse + (-ry / d) * swirl;
+            p.vy += (ry / d) * repulse + (rx / d) * swirl;
+            boostAlpha = falloff * 0.35;
+          }
+        }
+
+        if (animate) {
+          p.vx += -p.ox * 0.045;
+          p.vy += -p.oy * 0.045;
+          p.vx *= 0.85;
+          p.vy *= 0.85;
+          p.ox += p.vx;
+          p.oy += p.vy;
+        }
+
+        const x = baseX + p.ox;
+        const y = baseY + p.oy;
+        if (x < -30 || x > vw + 30 || y < -30 || y > vh + 30) continue;
+
+        const speed = animate ? Math.hypot(p.vx, p.vy) : 0;
+        const heading = speed > 0.35 ? Math.atan2(p.vy, p.vx) : a + Math.PI / 2;
+        const halfLen = (p.len + Math.min(8, speed * 1.4)) * 0.5;
+        const dx = Math.cos(heading) * halfLen;
+        const dy = Math.sin(heading) * halfLen;
+
+        ctx.globalAlpha = Math.min(0.9, p.alpha + boostAlpha);
+        ctx.strokeStyle = tokens.palette[p.slot];
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(x - dx, y - dy);
+        ctx.lineTo(x + dx, y + dy);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
     }
 
     function loop(now) {
@@ -387,24 +425,25 @@
       resizeCanvas();
       drawFrame(performance.now(), false);
     });
-    window.addEventListener("pointermove", function (ev) {
-      if (vw > 0 && vh > 0) {
-        pointerX = ev.clientX / vw;
-        pointerY = ev.clientY / vh;
-      }
-    }, { passive: true });
+    window.addEventListener(
+      "pointermove",
+      function (ev) {
+        hasMoved = true;
+        pointerActive = true;
+        targetX = ev.clientX;
+        targetY = ev.clientY;
+        updateSpotlights(ev.clientX, ev.clientY);
+      },
+      { passive: true }
+    );
+    document.addEventListener("mouseleave", function () {
+      pointerActive = false;
+    });
     document.addEventListener("visibilitychange", function () {
       if (!document.hidden && !reducedMotionQuery.matches && !rafId) {
         rafId = window.requestAnimationFrame(loop);
       }
     });
-    if (colorSchemeQuery.addEventListener) {
-      colorSchemeQuery.addEventListener("change", function () {
-        syncThemeButton();
-        palette = readTokenPalette();
-        drawFrame(performance.now(), false);
-      });
-    }
     if (themeToggle) {
       themeToggle.addEventListener("click", function () {
         const next = resolvedTheme() === "dark" ? "light" : "dark";
@@ -413,7 +452,7 @@
           localStorage.setItem("agy-tern-theme", next);
         } catch (err) {}
         syncThemeButton();
-        palette = readTokenPalette();
+        tokens = readVisualTokens();
         drawFrame(performance.now(), false);
       });
     }
@@ -528,7 +567,6 @@
 
     const diffBlock = document.createElement("div");
     diffBlock.className = "demo-diff-block";
-    diffBlock.innerHTML = "";
     const diffLine = document.createElement("span");
     diffLine.textContent = `[${MODELS[modelIdx]} · ${EFFORTS[effortIdx]}] `;
     const diffStat = document.createElement("span");
@@ -590,7 +628,7 @@
     });
   }
 
-  // 5. Deep Sapphire Protocol Inspector
+  // 5. Smoked Obsidian Protocol Inspector
   const pipeNodes = Array.from(document.querySelectorAll('.pipe-node[role="tab"]'));
   const protoTitle = document.getElementById("proto-title");
   const protoDesc = document.getElementById("proto-desc");

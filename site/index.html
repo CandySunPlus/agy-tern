@@ -28,10 +28,11 @@
       (function () {
         try {
           var saved = localStorage.getItem("agy-tern-theme");
-          if (saved === "light" || saved === "dark") {
-            document.documentElement.dataset.theme = saved;
-          }
-        } catch (err) {}
+          document.documentElement.dataset.theme =
+            saved === "light" || saved === "dark" ? saved : "dark";
+        } catch (err) {
+          document.documentElement.dataset.theme = "dark";
+        }
       })();
     </script>
     <link rel="stylesheet" href="tokens.css" />
@@ -135,7 +136,7 @@
             full slash-command parity and explicit permission approvals.
           </p>
 
-          <div class="command-rail hero-enter" aria-labelledby="installer-heading">
+          <div class="command-rail hero-enter" data-spotlight aria-labelledby="installer-heading">
             <h2 class="sr-only" id="installer-heading">OS installer command bar</h2>
 
             <div class="rail-tabs" role="tablist" aria-label="Operating system installer">
@@ -241,7 +242,7 @@
             </p>
           </div>
 
-          <div class="surface-stage reveal">
+          <div class="surface-stage reveal" data-spotlight>
             <div class="stage-bezel">
               <div class="stage-tabs" role="group" aria-label="Surface views">
                 <button type="button" class="stage-tab" data-shot="conversation" aria-pressed="true">
@@ -369,7 +370,7 @@
             </p>
           </div>
 
-          <div class="protocol-stage reveal">
+          <div class="protocol-stage reveal" data-spotlight>
             <div class="pipeline-track" role="tablist" aria-label="Architecture pipeline layers">
               <button
                 type="button"
@@ -531,7 +532,7 @@
             </div>
           </div>
 
-          <div class="workbench-panel reveal" id="wb-artifact" role="tabpanel">
+          <div class="workbench-panel reveal" id="wb-artifact" role="tabpanel" data-spotlight>
             <div class="wb-panel-head">
               <span class="wb-panel-title" id="wb-title">Centered Startup Composer &amp; Keys</span>
               <span class="wb-status-badge" id="wb-badge">Interactive Motion</span>
@@ -579,7 +580,7 @@
             </p>
           </div>
 
-          <div class="os-console reveal">
+          <div class="os-console reveal" data-spotlight>
             <div class="os-blades" role="tablist" aria-label="Target operating system details">
               <button
                 type="button"
@@ -717,7 +718,7 @@
             </div>
           </div>
 
-          <pre class="runway-code"><code><span class="code-prompt">$</span> agy acp --login
+          <pre class="runway-code" data-spotlight><code><span class="code-prompt">$</span> agy acp --login
 <span class="code-prompt">$</span> agy-tern --doctor
 <span class="code-prompt">$</span> cd your-project &amp;&amp; agy-tern</code></pre>
         </div>
