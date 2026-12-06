@@ -237,30 +237,37 @@
 
   syncThemeButton();
 
-  // 3. Antigravity Magnetic Particle Field + Specular Pointer Tracking
+  // 3. Antigravity Magnetic Particle Field + Specular Pointer & Title Sheen Tracking
   const canvas = document.getElementById("ambient-canvas");
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const finePointerQuery = window.matchMedia("(hover: hover) and (pointer: fine)");
   const spotlightEls = Array.from(document.querySelectorAll("[data-spotlight]"));
+  const titleSheenEls = Array.from(document.querySelectorAll("[data-title-sheen]"));
+  const magneticEls = Array.from(document.querySelectorAll("[data-magnetic]"));
   let spotlightRaf = 0;
   let pendingPointerX = 0;
   let pendingPointerY = 0;
 
+  function applyPointerVars(els, varX, varY, pad) {
+    for (const el of els) {
+      const rect = el.getBoundingClientRect();
+      if (
+        pendingPointerX >= rect.left - pad &&
+        pendingPointerX <= rect.right + pad &&
+        pendingPointerY >= rect.top - pad &&
+        pendingPointerY <= rect.bottom + pad
+      ) {
+        el.style.setProperty(varX, `${Math.round(pendingPointerX - rect.left)}px`);
+        el.style.setProperty(varY, `${Math.round(pendingPointerY - rect.top)}px`);
+      }
+    }
+  }
+
   function flushSpotlights() {
     spotlightRaf = 0;
     if (!finePointerQuery.matches || reducedMotionQuery.matches) return;
-    for (const el of spotlightEls) {
-      const rect = el.getBoundingClientRect();
-      if (
-        pendingPointerX >= rect.left - 120 &&
-        pendingPointerX <= rect.right + 120 &&
-        pendingPointerY >= rect.top - 120 &&
-        pendingPointerY <= rect.bottom + 120
-      ) {
-        el.style.setProperty("--mx", `${Math.round(pendingPointerX - rect.left)}px`);
-        el.style.setProperty("--my", `${Math.round(pendingPointerY - rect.top)}px`);
-      }
-    }
+    applyPointerVars(spotlightEls, "--mx", "--my", 120);
+    applyPointerVars(titleSheenEls, "--tx", "--ty", 80);
   }
 
   function updateSpotlights(clientX, clientY) {
@@ -271,6 +278,41 @@
       spotlightRaf = window.requestAnimationFrame(flushSpotlights);
     }
   }
+
+  function clearMagnetic(el) {
+    el.style.removeProperty("--mag-x");
+    el.style.removeProperty("--mag-y");
+  }
+
+  for (const el of magneticEls) {
+    el.addEventListener(
+      "pointermove",
+      function (ev) {
+        if (!finePointerQuery.matches || reducedMotionQuery.matches) return;
+        const rect = el.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const dx = Math.max(-1, Math.min(1, ((ev.clientX - rect.left) / rect.width - 0.5) * 2));
+        const dy = Math.max(-1, Math.min(1, ((ev.clientY - rect.top) / rect.height - 0.5) * 2));
+        el.style.setProperty("--mag-x", `${(dx * 4).toFixed(1)}px`);
+        el.style.setProperty("--mag-y", `${(dy * 3).toFixed(1)}px`);
+      },
+      { passive: true }
+    );
+    el.addEventListener("pointerleave", function () {
+      clearMagnetic(el);
+    });
+    el.addEventListener("blur", function () {
+      clearMagnetic(el);
+    });
+  }
+
+  window.addEventListener(
+    "pointermove",
+    function (ev) {
+      updateSpotlights(ev.clientX, ev.clientY);
+    },
+    { passive: true }
+  );
 
   if (canvas && canvas.getContext) {
     const ctx = canvas.getContext("2d");
@@ -445,7 +487,6 @@
         pointerActive = true;
         targetX = ev.clientX;
         targetY = ev.clientY;
-        updateSpotlights(ev.clientX, ev.clientY);
       },
       { passive: true }
     );

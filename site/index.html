@@ -84,6 +84,7 @@
             id="theme-toggle"
             data-glass="btn"
             data-spotlight
+            data-magnetic
             aria-label="Switch color theme"
             aria-pressed="false"
           >
@@ -122,7 +123,7 @@
             <span class="theme-label" id="theme-label">Theme</span>
           </button>
 
-          <a class="nav-cta" href="#install" data-glass="btn-primary" data-spotlight><span>Install</span></a>
+          <a class="nav-cta" href="#install" data-glass="btn-primary" data-spotlight data-magnetic><span>Install</span></a>
         </div>
       </div>
     </header>
@@ -130,7 +131,7 @@
     <main id="main">
       <section class="hero-section" id="install">
         <div class="container hero-inner">
-          <h1 class="hero-title hero-enter">Antigravity CLI, drawn natively in Tern.</h1>
+          <h1 class="hero-title hero-enter" data-title-sheen>Antigravity CLI, drawn natively in Tern.</h1>
 
           <p class="hero-lead hero-enter">
             Connects Tern Desktop, Web, and Mobile directly to the official
@@ -194,6 +195,7 @@
               id="copy-command"
               data-glass="btn-primary"
               data-spotlight
+              data-magnetic
               aria-label="Copy install command"
             >
               <svg
@@ -222,12 +224,13 @@
           </div>
 
           <div class="hero-links hero-enter">
-            <a class="btn-secondary-pill" href="#surface" data-glass="btn" data-spotlight><span>Explore surface</span></a>
+            <a class="btn-secondary-pill" href="#surface" data-glass="btn" data-spotlight data-magnetic><span>Explore surface</span></a>
             <a
               class="btn-secondary-pill"
               href="https://github.com/oktavsm/agy-tern"
               data-glass="btn"
               data-spotlight
+              data-magnetic
               target="_blank"
               rel="noopener noreferrer"
               ><span>Source on GitHub</span></a
@@ -241,7 +244,7 @@
       <section class="section" id="surface">
         <div class="container">
           <div class="section-head reveal">
-            <h2 class="section-title">Real native controls instead of text grids.</h2>
+            <h2 class="section-title" data-title-sheen>Real native controls instead of text grids.</h2>
             <p class="section-lead">
               Inspect live Tern screenshots or try the interactive startup dock glide and ACP
               permission prompt right here.
@@ -265,7 +268,7 @@
                 </button>
               </div>
 
-              <button type="button" class="stage-action-btn" id="open-lightbox-btn" data-glass="btn" data-spotlight>
+              <button type="button" class="stage-action-btn" id="open-lightbox-btn" data-glass="btn" data-spotlight data-magnetic>
                 <span>Expand view</span>
               </button>
             </div>
@@ -337,7 +340,7 @@
                       aria-label="Try an agy-tern prompt"
                       placeholder="Message Antigravity, / for commands, @ for files..."
                     />
-                    <button type="submit" class="demo-send-btn" data-glass="btn-primary" data-spotlight><span>Send</span></button>
+                    <button type="submit" class="demo-send-btn" data-glass="btn-primary" data-spotlight data-magnetic><span>Send</span></button>
                   </div>
 
                   <div class="demo-suggestions">
@@ -369,7 +372,7 @@
       <section class="band-section" id="protocol">
         <div class="container">
           <div class="band-head reveal">
-            <h2 class="band-title">Strict boundary between UI and execution.</h2>
+            <h2 class="band-title" data-title-sheen>Strict boundary between UI and execution.</h2>
             <p class="band-lead">
               Click any node in the pipeline to inspect its exact wire format, process boundary,
               and credential isolation rules.
@@ -447,7 +450,7 @@
 
             <div class="protocol-readout" id="protocol-readout" role="tabpanel">
               <div class="readout-specs">
-                <h3 class="readout-title" id="proto-title">agy-tern (Native Presentation Layer)</h3>
+                <h3 class="readout-title" id="proto-title" data-title-sheen>agy-tern (Native Presentation Layer)</h3>
                 <p class="readout-desc" id="proto-desc">
                   Translates ACP session updates into Tern native widgets while tracking responsive
                   layout geometry and dock glide animation cleanly on the client.
@@ -481,7 +484,7 @@
       <section class="section" id="workbench">
         <div class="container workbench-grid">
           <div class="workbench-nav reveal">
-            <h2 class="section-title">Built for keyboard-first sessions.</h2>
+            <h2 class="section-title" data-title-sheen>Built for keyboard-first sessions.</h2>
             <p class="section-lead">
               Inspect how core runtime behaviors map directly to Tern surfaces and official CLI
               workflows.
@@ -597,7 +600,7 @@
       <section class="section" id="platforms">
         <div class="container">
           <div class="section-head reveal">
-            <h2 class="section-title">One installer across Linux, macOS, and Windows 11.</h2>
+            <h2 class="section-title" data-title-sheen>One installer across Linux, macOS, and Windows 11.</h2>
             <p class="section-lead">
               Select a target OS to inspect transport mechanics, automatic Bun setup, and clipboard
               integration without WSL.
@@ -646,7 +649,7 @@
                 <code class="command-code" id="os-cmd-text"
                   >curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash</code
                 >
-                <button type="button" class="os-copy-btn" id="os-copy-btn" data-glass="btn-primary" data-spotlight>
+                <button type="button" class="os-copy-btn" id="os-copy-btn" data-glass="btn-primary" data-spotlight data-magnetic>
                   <span id="os-copy-label">Copy command</span>
                 </button>
               </div>
@@ -725,18 +728,19 @@
       <section class="section runway-section">
         <div class="container runway-grid reveal">
           <div class="runway-copy">
-            <h2 class="section-title">Start inside any project folder.</h2>
+            <h2 class="section-title" data-title-sheen>Start inside any project folder.</h2>
             <p class="section-lead">
               Sign in once using the official Antigravity CLI or inside
               <code class="inline-code">/account</code>, run diagnostics, and open Tern.
             </p>
             <div class="runway-actions">
-              <a class="btn-primary-pill" href="#install" data-glass="btn-primary" data-spotlight><span>Copy OS installer</span></a>
+              <a class="btn-primary-pill" href="#install" data-glass="btn-primary" data-spotlight data-magnetic><span>Copy OS installer</span></a>
               <a
                 class="btn-secondary-pill"
                 href="https://github.com/oktavsm/agy-tern/releases"
                 data-glass="btn"
                 data-spotlight
+                data-magnetic
                 target="_blank"
                 rel="noopener noreferrer"
                 ><span>GitHub Releases (<span data-release-tag>v3.1.2</span>)</span></a
@@ -788,7 +792,7 @@
     <dialog class="lightbox" id="lightbox" aria-labelledby="lightbox-title">
       <div class="lightbox-head">
         <p class="lightbox-title" id="lightbox-title">Screenshot preview</p>
-        <button type="button" class="lightbox-close" id="close-lightbox" data-glass="btn" data-spotlight><span>Close</span></button>
+        <button type="button" class="lightbox-close" id="close-lightbox" data-glass="btn" data-spotlight data-magnetic><span>Close</span></button>
       </div>
       <img
         class="lightbox-img"
