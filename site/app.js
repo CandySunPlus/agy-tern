@@ -242,20 +242,33 @@
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const finePointerQuery = window.matchMedia("(hover: hover) and (pointer: fine)");
   const spotlightEls = Array.from(document.querySelectorAll("[data-spotlight]"));
+  let spotlightRaf = 0;
+  let pendingPointerX = 0;
+  let pendingPointerY = 0;
 
-  function updateSpotlights(clientX, clientY) {
+  function flushSpotlights() {
+    spotlightRaf = 0;
     if (!finePointerQuery.matches || reducedMotionQuery.matches) return;
     for (const el of spotlightEls) {
       const rect = el.getBoundingClientRect();
       if (
-        clientX >= rect.left - 120 &&
-        clientX <= rect.right + 120 &&
-        clientY >= rect.top - 120 &&
-        clientY <= rect.bottom + 120
+        pendingPointerX >= rect.left - 120 &&
+        pendingPointerX <= rect.right + 120 &&
+        pendingPointerY >= rect.top - 120 &&
+        pendingPointerY <= rect.bottom + 120
       ) {
-        el.style.setProperty("--mx", `${Math.round(clientX - rect.left)}px`);
-        el.style.setProperty("--my", `${Math.round(clientY - rect.top)}px`);
+        el.style.setProperty("--mx", `${Math.round(pendingPointerX - rect.left)}px`);
+        el.style.setProperty("--my", `${Math.round(pendingPointerY - rect.top)}px`);
       }
+    }
+  }
+
+  function updateSpotlights(clientX, clientY) {
+    if (!finePointerQuery.matches || reducedMotionQuery.matches) return;
+    pendingPointerX = clientX;
+    pendingPointerY = clientY;
+    if (!spotlightRaf) {
+      spotlightRaf = window.requestAnimationFrame(flushSpotlights);
     }
   }
 
@@ -299,7 +312,7 @@
         ring: 0.28 + seeded(i, 2) * 0.62,
         omega: (seeded(i, 3) > 0.5 ? 1 : -1) * (0.00014 + seeded(i, 4) * 0.00024),
         len: 4 + seeded(i, 5) * 9,
-        alpha: 0.18 + seeded(i, 6) * 0.42,
+        alpha: 0.22 + seeded(i, 6) * 0.44,
         slot: i % 5,
         ox: 0,
         oy: 0,
@@ -336,11 +349,11 @@
       }
 
       if (pointerActive && animate && tokens.aura !== "transparent") {
-        const grad = ctx.createRadialGradient(smoothX, smoothY, 0, smoothX, smoothY, 340);
+        const grad = ctx.createRadialGradient(smoothX, smoothY, 0, smoothX, smoothY, 360);
         grad.addColorStop(0, tokens.aura);
         grad.addColorStop(1, "transparent");
         ctx.fillStyle = grad;
-        ctx.fillRect(smoothX - 340, smoothY - 340, 680, 680);
+        ctx.fillRect(smoothX - 360, smoothY - 360, 720, 720);
       }
 
       const cx = vw * 0.5 + (smoothX - vw * 0.5) * 0.035;
@@ -390,9 +403,9 @@
         const dx = Math.cos(heading) * halfLen;
         const dy = Math.sin(heading) * halfLen;
 
-        ctx.globalAlpha = Math.min(0.9, p.alpha + boostAlpha);
+        ctx.globalAlpha = Math.min(0.92, p.alpha + boostAlpha);
         ctx.strokeStyle = tokens.palette[p.slot];
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = 1.95;
         ctx.beginPath();
         ctx.moveTo(x - dx, y - dy);
         ctx.lineTo(x + dx, y + dy);
@@ -586,10 +599,12 @@
     const allowBtn = document.createElement("button");
     allowBtn.type = "button";
     allowBtn.className = "perm-allow-btn";
+    allowBtn.dataset.glass = "btn";
     allowBtn.textContent = "Allow once";
     const rejectBtn = document.createElement("button");
     rejectBtn.type = "button";
     rejectBtn.className = "perm-reject-btn";
+    rejectBtn.dataset.glass = "btn";
     rejectBtn.textContent = "Reject once";
 
     function resolvePermission(choice) {

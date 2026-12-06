@@ -82,6 +82,8 @@
             type="button"
             class="theme-toggle"
             id="theme-toggle"
+            data-glass="btn"
+            data-spotlight
             aria-label="Switch color theme"
             aria-pressed="false"
           >
@@ -120,7 +122,7 @@
             <span class="theme-label" id="theme-label">Theme</span>
           </button>
 
-          <a class="nav-cta" href="#install">Install</a>
+          <a class="nav-cta" href="#install" data-glass="btn-primary" data-spotlight><span>Install</span></a>
         </div>
       </div>
     </header>
@@ -136,7 +138,7 @@
             full slash-command parity and explicit permission approvals.
           </p>
 
-          <div class="command-rail hero-enter" data-spotlight aria-labelledby="installer-heading">
+          <div class="command-rail hero-enter" data-glass="card" data-spotlight aria-labelledby="installer-heading">
             <h2 class="sr-only" id="installer-heading">OS installer command bar</h2>
 
             <div class="rail-tabs" role="tablist" aria-label="Operating system installer">
@@ -190,6 +192,8 @@
               type="button"
               class="rail-copy-btn"
               id="copy-command"
+              data-glass="btn-primary"
+              data-spotlight
               aria-label="Copy install command"
             >
               <svg
@@ -218,13 +222,15 @@
           </div>
 
           <div class="hero-links hero-enter">
-            <a class="btn-secondary-pill" href="#surface">Explore surface</a>
+            <a class="btn-secondary-pill" href="#surface" data-glass="btn" data-spotlight><span>Explore surface</span></a>
             <a
               class="btn-secondary-pill"
               href="https://github.com/oktavsm/agy-tern"
+              data-glass="btn"
+              data-spotlight
               target="_blank"
               rel="noopener noreferrer"
-              >Source on GitHub</a
+              ><span>Source on GitHub</span></a
             >
             <a class="draw-link" href="install.sh">install.sh</a>
             <a class="draw-link" href="install.ps1">install.ps1</a>
@@ -242,7 +248,7 @@
             </p>
           </div>
 
-          <div class="surface-stage reveal" data-spotlight>
+          <div class="surface-stage reveal" data-glass="card" data-spotlight>
             <div class="stage-bezel">
               <div class="stage-tabs" role="group" aria-label="Surface views">
                 <button type="button" class="stage-tab" data-shot="conversation" aria-pressed="true">
@@ -259,8 +265,8 @@
                 </button>
               </div>
 
-              <button type="button" class="stage-action-btn" id="open-lightbox-btn">
-                Expand view
+              <button type="button" class="stage-action-btn" id="open-lightbox-btn" data-glass="btn" data-spotlight>
+                <span>Expand view</span>
               </button>
             </div>
 
@@ -307,7 +313,7 @@
 
                 <div class="demo-transcript" id="demo-stream" aria-live="polite"></div>
 
-                <form class="demo-composer" id="demo-form">
+                <form class="demo-composer" id="demo-form" data-glass="card" data-spotlight>
                   <div class="demo-controls-row">
                     <button type="button" class="demo-chip-btn" id="chip-model" data-cycle="model">
                       Model: Gemini 3 Pro
@@ -331,7 +337,7 @@
                       aria-label="Try an agy-tern prompt"
                       placeholder="Message Antigravity, / for commands, @ for files..."
                     />
-                    <button type="submit" class="demo-send-btn">Send</button>
+                    <button type="submit" class="demo-send-btn" data-glass="btn-primary" data-spotlight><span>Send</span></button>
                   </div>
 
                   <div class="demo-suggestions">
@@ -370,12 +376,14 @@
             </p>
           </div>
 
-          <div class="protocol-stage reveal" data-spotlight>
+          <div class="protocol-stage reveal" data-glass="card" data-spotlight>
             <div class="pipeline-track" role="tablist" aria-label="Architecture pipeline layers">
               <button
                 type="button"
                 role="tab"
                 class="pipe-node"
+                data-glass="node"
+                data-spotlight
                 data-node="tern"
                 aria-selected="false"
                 aria-controls="protocol-readout"
@@ -393,6 +401,8 @@
                 type="button"
                 role="tab"
                 class="pipe-node"
+                data-glass="node"
+                data-spotlight
                 data-node="agytern"
                 aria-selected="true"
                 aria-controls="protocol-readout"
@@ -410,6 +420,8 @@
                 type="button"
                 role="tab"
                 class="pipe-node"
+                data-glass="node"
+                data-spotlight
                 data-node="agy"
                 aria-selected="false"
                 aria-controls="protocol-readout"
@@ -422,6 +434,8 @@
                 type="button"
                 role="tab"
                 class="pipe-node pipe-node-bridge"
+                data-glass="node"
+                data-spotlight
                 data-node="bridge"
                 aria-selected="false"
                 aria-controls="protocol-readout"
@@ -478,6 +492,8 @@
                 type="button"
                 role="tab"
                 class="wb-trigger"
+                data-glass="node"
+                data-spotlight
                 data-wb="dock"
                 aria-selected="true"
                 aria-controls="wb-artifact"
@@ -489,6 +505,8 @@
                 type="button"
                 role="tab"
                 class="wb-trigger"
+                data-glass="node"
+                data-spotlight
                 data-wb="subagents"
                 aria-selected="false"
                 aria-controls="wb-artifact"
@@ -500,6 +518,8 @@
                 type="button"
                 role="tab"
                 class="wb-trigger"
+                data-glass="node"
+                data-spotlight
                 data-wb="commands"
                 aria-selected="false"
                 aria-controls="wb-artifact"
@@ -511,6 +531,8 @@
                 type="button"
                 role="tab"
                 class="wb-trigger"
+                data-glass="node"
+                data-spotlight
                 data-wb="exit"
                 aria-selected="false"
                 aria-controls="wb-artifact"
@@ -522,6 +544,8 @@
                 type="button"
                 role="tab"
                 class="wb-trigger"
+                data-glass="node"
+                data-spotlight
                 data-wb="updater"
                 aria-selected="false"
                 aria-controls="wb-artifact"
@@ -532,7 +556,7 @@
             </div>
           </div>
 
-          <div class="workbench-panel reveal" id="wb-artifact" role="tabpanel" data-spotlight>
+          <div class="workbench-panel reveal" id="wb-artifact" role="tabpanel" data-glass="card" data-spotlight>
             <div class="wb-panel-head">
               <span class="wb-panel-title" id="wb-title">Centered Startup Composer &amp; Keys</span>
               <span class="wb-status-badge" id="wb-badge">Interactive Motion</span>
@@ -580,7 +604,7 @@
             </p>
           </div>
 
-          <div class="os-console reveal" data-spotlight>
+          <div class="os-console reveal" data-glass="card" data-spotlight>
             <div class="os-blades" role="tablist" aria-label="Target operating system details">
               <button
                 type="button"
@@ -622,7 +646,7 @@
                 <code class="command-code" id="os-cmd-text"
                   >curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash</code
                 >
-                <button type="button" class="os-copy-btn" id="os-copy-btn">
+                <button type="button" class="os-copy-btn" id="os-copy-btn" data-glass="btn-primary" data-spotlight>
                   <span id="os-copy-label">Copy command</span>
                 </button>
               </div>
@@ -707,13 +731,15 @@
               <code class="inline-code">/account</code>, run diagnostics, and open Tern.
             </p>
             <div class="runway-actions">
-              <a class="btn-primary-pill" href="#install">Copy OS installer</a>
+              <a class="btn-primary-pill" href="#install" data-glass="btn-primary" data-spotlight><span>Copy OS installer</span></a>
               <a
                 class="btn-secondary-pill"
                 href="https://github.com/oktavsm/agy-tern/releases"
+                data-glass="btn"
+                data-spotlight
                 target="_blank"
                 rel="noopener noreferrer"
-                >GitHub Releases (<span data-release-tag>v3.1.2</span>)</a
+                ><span>GitHub Releases (<span data-release-tag>v3.1.2</span>)</span></a
               >
             </div>
           </div>
@@ -762,7 +788,7 @@
     <dialog class="lightbox" id="lightbox" aria-labelledby="lightbox-title">
       <div class="lightbox-head">
         <p class="lightbox-title" id="lightbox-title">Screenshot preview</p>
-        <button type="button" class="lightbox-close" id="close-lightbox">Close</button>
+        <button type="button" class="lightbox-close" id="close-lightbox" data-glass="btn" data-spotlight><span>Close</span></button>
       </div>
       <img
         class="lightbox-img"
