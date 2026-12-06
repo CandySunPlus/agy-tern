@@ -51,7 +51,7 @@ agy-tern
 
 - **Install a specific release tag**:
   ```sh
-  curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash -s -- --version v3.1.0
+  curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash -s -- --version v3.1.1
   ```
 - **Install from a local git clone**:
   ```sh

@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import {
   buildSpawnSpec,
@@ -184,23 +188,41 @@ describe('platform helpers and shell handoff', () => {
     expect(defaultTernConfigDir('linux', {}, '/home/alice')).toBe('/home/alice/.config/tern');
     expect(defaultTernConfigDir('linux', { XDG_CONFIG_HOME: '/tmp/cfg' }, '/home/alice')).toBe('/tmp/cfg/tern');
     expect(defaultTernConfigDir('darwin', {}, '/Users/alice')).toBe('/Users/alice/Library/Application Support/Tern');
-    expect(defaultTernConfigDir('win32', { APPDATA: '/win/AppData/Roaming' }, '/win/Users/alice'))
-      .toBe('/win/AppData/Roaming/Tern');
-    expect(defaultTernConfigDir('win32', { TERN_CONFIG_DIR: '/custom/tern', APPDATA: '/win/AppData/Roaming' }, '/win/Users/alice'))
-      .toBe('/custom/tern');
+    expect(defaultTernConfigDir('win32', { APPDATA: 'C:\\Users\\alice\\AppData\\Roaming' }, 'C:\\Users\\alice'))
+      .toBe('C:\\Users\\alice\\AppData\\Roaming\\Tern');
+    expect(defaultTernConfigDir('win32', { TERN_CONFIG_DIR: 'C:\\custom\\tern', APPDATA: 'C:\\Users\\alice\\AppData\\Roaming' }, 'C:\\Users\\alice'))
+      .toBe('C:\\custom\\tern');
 
     expect(defaultAgyTernStateDir('linux', {}, '/home/alice')).toBe('/home/alice/.local/state/agy-tern');
-    expect(defaultAgyTernStateDir('win32', { LOCALAPPDATA: '/win/AppData/Local' }, '/win/Users/alice'))
-      .toBe('/win/AppData/Local/agy-tern/state');
-    expect(defaultAgyTernStateDir('win32', { XDG_STATE_HOME: '/tmp/xdg-state', LOCALAPPDATA: '/win/AppData/Local' }, '/win/Users/alice'))
-      .toBe('/tmp/xdg-state/agy-tern');
+    expect(defaultAgyTernStateDir('win32', { LOCALAPPDATA: 'C:\\Users\\alice\\AppData\\Local' }, 'C:\\Users\\alice'))
+      .toBe('C:\\Users\\alice\\AppData\\Local\\agy-tern\\state');
+    expect(defaultAgyTernStateDir('win32', { XDG_STATE_HOME: 'C:\\xdg-state', LOCALAPPDATA: 'C:\\Users\\alice\\AppData\\Local' }, 'C:\\Users\\alice'))
+      .toBe('C:\\xdg-state\\agy-tern');
 
     expect(defaultAgyTernDataDir('linux', {}, '/home/alice')).toBe('/home/alice/.local/share/agy-tern');
-    expect(defaultAgyTernDataDir('win32', { LOCALAPPDATA: '/win/AppData/Local' }, '/win/Users/alice'))
-      .toBe('/win/AppData/Local/agy-tern/data');
+    expect(defaultAgyTernDataDir('win32', { LOCALAPPDATA: 'C:\\Users\\alice\\AppData\\Local' }, 'C:\\Users\\alice'))
+      .toBe('C:\\Users\\alice\\AppData\\Local\\agy-tern\\data');
 
     expect(defaultAgyTernBinDir('linux', {}, '/home/alice')).toBe('/home/alice/.local/bin');
-    expect(defaultAgyTernBinDir('win32', { LOCALAPPDATA: '/win/AppData/Local' }, '/win/Users/alice'))
-      .toBe('/win/AppData/Local/agy-tern/bin');
+    expect(defaultAgyTernBinDir('win32', { LOCALAPPDATA: 'C:\\Users\\alice\\AppData\\Local' }, 'C:\\Users\\alice'))
+      .toBe('C:\\Users\\alice\\AppData\\Local\\agy-tern\\bin');
+
+    if (process.platform === 'win32') {
+      const dir = mkdtempSync(join(tmpdir(), 'agy-tern-cmd-'));
+      try {
+        const cmdPath = join(dir, 'echo-shim.cmd');
+        writeFileSync(cmdPath, '@echo off\r\necho ARGS=%*\r\n', 'utf8');
+        const spec = buildSpawnSpec(cmdPath, ['acp', 'hello world']);
+        const res = spawnSync(spec.command, spec.args, {
+          encoding: 'utf8',
+          windowsVerbatimArguments: spec.windowsVerbatimArguments,
+          windowsHide: true,
+        });
+        expect(res.status).toBe(0);
+        expect(res.stdout).toContain('ARGS=acp "hello world"');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
   });
 });

@@ -2,7 +2,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { chmod } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, posix, resolve, win32 } from 'node:path';
+
+function pathOpsFor(platform: NodeJS.Platform): typeof posix {
+  return platform === 'win32' ? win32 : posix;
+}
 
 const INTERACTIVE_SHELL_NAMES = new Set([
   'sh',
@@ -226,19 +230,20 @@ export function defaultTernConfigDir(
   env: Readonly<Record<string, string | undefined>> = process.env,
   home = homedir(),
 ): string {
+  const p = pathOpsFor(platform);
   const override = env.TERN_CONFIG_DIR?.trim();
-  if (override && isAbsolute(override)) return resolve(override);
+  if (override && p.isAbsolute(override)) return p.resolve(override);
   if (platform === 'win32') {
     const appData = env.APPDATA?.trim();
-    const base = appData && isAbsolute(appData) ? appData : join(home, 'AppData', 'Roaming');
-    return resolve(join(base, 'Tern'));
+    const base = appData && p.isAbsolute(appData) ? appData : p.join(home, 'AppData', 'Roaming');
+    return p.resolve(p.join(base, 'Tern'));
   }
   if (platform === 'darwin') {
-    return resolve(join(home, 'Library', 'Application Support', 'Tern'));
+    return p.resolve(p.join(home, 'Library', 'Application Support', 'Tern'));
   }
   const xdgConfig = env.XDG_CONFIG_HOME?.trim();
-  const base = xdgConfig && isAbsolute(xdgConfig) ? xdgConfig : join(home, '.config');
-  return resolve(join(base, 'tern'));
+  const base = xdgConfig && p.isAbsolute(xdgConfig) ? xdgConfig : p.join(home, '.config');
+  return p.resolve(p.join(base, 'tern'));
 }
 
 /** Resolve `agy-tern`'s state root while honoring `XDG_STATE_HOME` overrides across platforms. */
@@ -247,14 +252,15 @@ export function defaultAgyTernStateDir(
   env: Readonly<Record<string, string | undefined>> = process.env,
   home = homedir(),
 ): string {
+  const p = pathOpsFor(platform);
   const xdgState = env.XDG_STATE_HOME?.trim();
-  if (xdgState && isAbsolute(xdgState)) return resolve(join(xdgState, 'agy-tern'));
+  if (xdgState && p.isAbsolute(xdgState)) return p.resolve(p.join(xdgState, 'agy-tern'));
   if (platform === 'win32') {
     const localAppData = env.LOCALAPPDATA?.trim();
-    const base = localAppData && isAbsolute(localAppData) ? localAppData : join(home, 'AppData', 'Local');
-    return resolve(join(base, 'agy-tern', 'state'));
+    const base = localAppData && p.isAbsolute(localAppData) ? localAppData : p.join(home, 'AppData', 'Local');
+    return p.resolve(p.join(base, 'agy-tern', 'state'));
   }
-  return resolve(join(home, '.local', 'state', 'agy-tern'));
+  return p.resolve(p.join(home, '.local', 'state', 'agy-tern'));
 }
 
 /** Resolve `agy-tern`'s data root while honoring `XDG_DATA_HOME` overrides across platforms. */
@@ -263,14 +269,15 @@ export function defaultAgyTernDataDir(
   env: Readonly<Record<string, string | undefined>> = process.env,
   home = homedir(),
 ): string {
+  const p = pathOpsFor(platform);
   const xdgData = env.XDG_DATA_HOME?.trim();
-  if (xdgData && isAbsolute(xdgData)) return resolve(join(xdgData, 'agy-tern'));
+  if (xdgData && p.isAbsolute(xdgData)) return p.resolve(p.join(xdgData, 'agy-tern'));
   if (platform === 'win32') {
     const localAppData = env.LOCALAPPDATA?.trim();
-    const base = localAppData && isAbsolute(localAppData) ? localAppData : join(home, 'AppData', 'Local');
-    return resolve(join(base, 'agy-tern', 'data'));
+    const base = localAppData && p.isAbsolute(localAppData) ? localAppData : p.join(home, 'AppData', 'Local');
+    return p.resolve(p.join(base, 'agy-tern', 'data'));
   }
-  return resolve(join(home, '.local', 'share', 'agy-tern'));
+  return p.resolve(p.join(home, '.local', 'share', 'agy-tern'));
 }
 
 /** Resolve `agy-tern`'s executable bin directory (`XDG_BIN_HOME`, `%LOCALAPPDATA%\agy-tern\bin`, or `~/.local/bin`). */
@@ -279,14 +286,15 @@ export function defaultAgyTernBinDir(
   env: Readonly<Record<string, string | undefined>> = process.env,
   home = homedir(),
 ): string {
+  const p = pathOpsFor(platform);
   const xdgBin = env.XDG_BIN_HOME?.trim();
-  if (xdgBin && isAbsolute(xdgBin)) return resolve(xdgBin);
+  if (xdgBin && p.isAbsolute(xdgBin)) return p.resolve(xdgBin);
   if (platform === 'win32') {
     const localAppData = env.LOCALAPPDATA?.trim();
-    const base = localAppData && isAbsolute(localAppData) ? localAppData : join(home, 'AppData', 'Local');
-    return resolve(join(base, 'agy-tern', 'bin'));
+    const base = localAppData && p.isAbsolute(localAppData) ? localAppData : p.join(home, 'AppData', 'Local');
+    return p.resolve(p.join(base, 'agy-tern', 'bin'));
   }
-  return resolve(join(home, '.local', 'bin'));
+  return p.resolve(p.join(home, '.local', 'bin'));
 }
 
 /** Set POSIX file mode bits on Unix platforms (safe no-op on Windows). */

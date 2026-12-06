@@ -1,3 +1,4 @@
+import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import {
   buildUnifiedDiffHunks,
@@ -58,19 +59,21 @@ describe('ui formatting helpers', () => {
   });
 
   test('shortens workspace paths while normalizing external parent-relative paths', () => {
+    const testHome = resolve('/home/user');
+    const testRepo = resolve('/home/user/Code/github.com/org/repo');
     expect(formatPathLabel('/repo/app/src/ui.tsx', '/repo/app')).toBe('src/ui.tsx');
     expect(formatPathLabel('/etc/hosts', '/repo/app')).toBe('/etc/hosts');
     expect(formatPathLabel('relative/file.ts', '/repo/app')).toBe('relative/file.ts');
-    expect(formatPathLabel('../../../../../../tmp/icn-lms-bugfix-batch3', '/home/user/Code/github.com/org/repo', '/home/user')).toBe('/tmp/icn-lms-bugfix-batch3');
-    expect(formatPathLabel('../../../../.gemini/antigravity-cli/skills', '/home/user/Code/github.com/org/repo', '/home/user')).toBe('~/.gemini/antigravity-cli/skills');
+    expect(formatPathLabel('../../../../../../tmp/icn-lms-bugfix-batch3', testRepo, testHome)).toBe(resolve('/tmp/icn-lms-bugfix-batch3'));
+    expect(formatPathLabel('../../../../.gemini/antigravity-cli/skills', testRepo, testHome)).toBe('~/.gemini/antigravity-cli/skills');
 
     const parentRelTitleTool = summarizeToolCall({
       toolCallId: 't-rel',
       name: 'read_file',
       title: 'File ../../../../../../tmp/icn-lms-bugfix-batch3/log.txt',
       status: 'completed',
-    }, '/home/user/Code/github.com/org/repo');
-    expect(parentRelTitleTool.title).toBe('File /tmp/icn-lms-bugfix-batch3/log.txt');
+    }, testRepo);
+    expect(parentRelTitleTool.title).toBe(`File ${resolve('/tmp/icn-lms-bugfix-batch3/log.txt')}`);
     expect(parentRelTitleTool.title).not.toContain('../../..');
   });
 
@@ -250,7 +253,7 @@ describe('ui formatting helpers', () => {
         { type: 'content' as const, content: { type: 'image' as const, data: 'AAAA', mimeType: 'image/png' } },
       ],
     };
-    expect(extractToolImagePaths(toolCall, '/repo')).toEqual(['/repo/shots/screen.png']);
+    expect(extractToolImagePaths(toolCall, '/repo')).toEqual([resolve('/repo/shots/screen.png')]);
     expect(extractToolInlineImages(toolCall)).toEqual([{ data: 'AAAA', mimeType: 'image/png' }]);
 
     const matches = searchTranscript([
@@ -339,7 +342,7 @@ describe('ui formatting helpers', () => {
       toolCallId: 'shot-1',
       rawOutput: { screenshotPath: 'docs/screenshots/missing-not-checked.png' },
     }, cwd);
-    expect(toolImgs).toEqual([`${cwd}/docs/screenshots/missing-not-checked.png`]);
+    expect(toolImgs).toEqual([join(cwd, 'docs', 'screenshots', 'missing-not-checked.png')]);
 
     // Real existing repo path matches via backticked or markdown image only when present on disk.
     expect(extractMarkdownImagePaths('See ![remote](https://example.com/a.png) and `docs/nonexistent.png`', cwd)).toEqual([]);

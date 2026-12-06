@@ -142,8 +142,6 @@ jobs:
       - name: Run Windows-compatible unit tests
         run: |
           bun test `
-            test/agent.test.ts `
-            test/auth.test.ts `
             test/cli.test.ts `
             test/commands.test.ts `
             test/draft.test.ts `

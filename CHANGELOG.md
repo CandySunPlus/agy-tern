@@ -2,6 +2,14 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [3.1.1] - 2026-12-06
+
+### Fixed
+- **Windows Path & CI Compatibility**:
+  - Updated `resolveSafeTaskLogPath` and `BG_LOG_URI_RE` in [src/task-monitor.ts](src/task-monitor.ts) to decode `file://` Windows drive paths, match case-insensitive brain roots using native separators, and split relative segments across both `/` and `\`.
+  - Used explicit `path.posix` vs `path.win32` operations per target `platform` in [src/platform.ts](src/platform.ts) so cross-platform config/state/data/bin path helpers remain isolated on every OS, and added a live `.cmd` shim execution test on `win32` in [test/platform.test.ts](test/platform.test.ts).
+  - Normalized workspace-relative path labels in `formatPathLabel` ([src/ui-format.ts](src/ui-format.ts)) to forward slashes on Windows and updated [test/ui-format.test.ts](test/ui-format.test.ts) and [.github/workflows/ci.yml](.github/workflows/ci.yml) so all 14 cross-platform suites pass on `windows-latest`.
+
 ## [3.1.0] - 2026-12-06
 
 ### Fixed

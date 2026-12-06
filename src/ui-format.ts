@@ -319,13 +319,13 @@ export function formatPathLabel(filePath: string, cwd: string, homeDir = homedir
     const resolved = resolve(cwd, filePath);
     const relFromResolved = relative(cwd, resolved);
     if (!relFromResolved) return '.';
-    if (!relFromResolved.startsWith('..') && !isAbsolute(relFromResolved)) return relFromResolved;
+    if (!relFromResolved.startsWith('..') && !isAbsolute(relFromResolved)) return relFromResolved.replace(/\\/g, '/');
     return shortenHome(resolved);
   }
   const rel = relative(cwd, filePath);
   if (!rel) return '.';
   if (rel.startsWith('..') || isAbsolute(rel)) return shortenHome(filePath);
-  return rel;
+  return rel.replace(/\\/g, '/');
 }
 
 /** Compact an absolute directory path (substituting `~` for home) for narrow chatbox headers. */

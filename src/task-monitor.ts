@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { open, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify, stripVTControlCharacters } from 'node:util';
 import type { ToolStep } from './model';
 import { compactToolHeaderText, extractToolLiveOutput, summarizeToolCall } from './ui-format';
@@ -13,7 +14,7 @@ const WINDOWS_PROCESS_QUERY =
 
 const MCP_CMD_RE = /(?:^|[\/\s"'])(?:mcp[-_]server[^\s"']*|playwright-mcp|@playwright\/mcp|duckduckgo-mcp-server|rea-agents[^\s"']*|"rea"\s+mcp|rea\s+mcp)(?:$|\s|["'@])|\buvx\s+mcp-|\bnpx\b[^\n]*\bmcp\b|\bnpm\s+exec\b[^\n]*\bmcp\b/i;
 const BG_TASK_ID_RE = /background task with task id:\s*(?:[0-9a-f-]+\/)?(task-[\w-]+)/i;
-const BG_LOG_URI_RE = /Task logs are available at:\s*(file:\/\/[^\s\n]+|\/[^\s\n]+\.log)/i;
+const BG_LOG_URI_RE = /Task logs are available at:\s*(file:\/\/[^\s\n]+|(?:\/|[A-Za-z]:[\\/])[^\s\n]+\.log)/i;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type ProcessCategory = 'session' | 'mcp';
@@ -306,17 +307,34 @@ export function resolveSafeTaskLogPath(rawUriOrPath: string, appDataDir?: string
   let candidate = rawUriOrPath.trim();
   if (!candidate) return undefined;
   if (candidate.startsWith('file://')) {
-    try {
-      candidate = decodeURIComponent(new URL(candidate).pathname);
-    } catch {
-      return undefined;
+    const afterScheme = candidate.slice(7);
+    if (/^[A-Za-z]:[\\/]/.test(afterScheme)) {
+      try {
+        candidate = decodeURIComponent(afterScheme);
+      } catch {
+        return undefined;
+      }
+    } else {
+      try {
+        candidate = fileURLToPath(candidate);
+      } catch {
+        try {
+          candidate = decodeURIComponent(new URL(candidate).pathname);
+        } catch {
+          return undefined;
+        }
+      }
     }
   }
   if (!isAbsolute(candidate) || !candidate.endsWith('.log')) return undefined;
   const cleanPath = resolve(candidate);
   const brainBase = resolve(appDataDir ?? join(homedir(), '.gemini', 'antigravity-cli'), 'brain');
-  if (!cleanPath.startsWith(`${brainBase}/`)) return undefined;
-  const rel = cleanPath.slice(brainBase.length + 1).split('/');
+  const prefix = `${brainBase}${sep}`;
+  const matchesRoot = process.platform === 'win32'
+    ? cleanPath.toLowerCase().startsWith(prefix.toLowerCase())
+    : cleanPath.startsWith(prefix);
+  if (!matchesRoot) return undefined;
+  const rel = cleanPath.slice(prefix.length).split(/[\\/]+/);
   // Expect <uuid>/.system_generated/tasks/<file>.log
   if (rel.length !== 4 || !UUID_RE.test(rel[0]!) || rel[1] !== '.system_generated' || rel[2] !== 'tasks') {
     return undefined;
