@@ -25,28 +25,107 @@
     },
   };
 
+  const PROTOCOL_DATA = {
+    tern: {
+      title: "Tern Terminal (Host Surface)",
+      desc: "Draws native frames, split diffs, modals, and keyboard-focusable controls directly on macOS, Linux, Web, Mobile, and native Windows 11.",
+      transport: "APC sequences on POSIX; ConPTY OSC 877 frames on Windows 11",
+      boundary: "Receives declarative Tern layout ops; never reads Antigravity OAuth tokens.",
+      payload: `{
+  "protocol": "tsp/v1",
+  "target": "desktop | web | mobile",
+  "events": ["SetSlot", "ShowModal", "SetDock"],
+  "terminal": "windows-conpty-osc877"
+}`,
+    },
+    agytern: {
+      title: "agy-tern (Native Presentation Layer)",
+      desc: "Translates ACP session updates into Tern native widgets while tracking responsive viewport geometry and composer dock glide locally.",
+      transport: "Bidirectional Tern Surface Protocol <-> stdio ACP v1 JSON-RPC",
+      boundary: "Zero token persistence; only advertises implemented ACP client capabilities.",
+      payload: `{
+  "surface": "agy-tern",
+  "dock": { "role": "agy.dock.lift", "springMs": 560 },
+  "acpCapabilities": ["fs", "terminal", "elicitation"],
+  "storedCredentials": false
+}`,
+    },
+    agy: {
+      title: "agy acp --sandbox (Official CLI Subprocess)",
+      desc: "Owns model orchestration, Google API calls, sandboxing, file edits, shell commands, and server-issued tool permission IDs.",
+      transport: "Local stdio ACP v1 JSON-RPC stream spawned cleanly with exit handoff",
+      boundary: "All credentials, allow/deny rules, and sandbox enforcement stay inside agy.",
+      payload: `{
+  "jsonrpc": "2.0",
+  "method": "session/request_permission",
+  "params": {
+    "options": [
+      { "optionId": "allow_once", "kind": "allow" },
+      { "optionId": "reject_once", "kind": "reject" }
+    ]
+  }
+}`,
+    },
+    bridge: {
+      title: "agy-tern-bridge (Optional Luau Companion)",
+      desc: "Extends Tern workspaces with Mission Control live task blocks, CLI lenses, Carly integration, and synchronized Ctrl+A shortcuts.",
+      transport: "Tern Plugin SDK (window.luau + host.luau) installed cleanly per user profile",
+      boundary: "Isolated plugin files under Tern config directory; automatic refresh on update.",
+      payload: `{
+  "plugin": "agy-tern-bridge",
+  "files": ["plugin.toml", "window.luau", "host.luau"],
+  "keybinds": { "ctrl+a": "agy-tern-bridge.ctrl-a" },
+  "optional": true
+}`,
+    },
+  };
+
+  const OS_PROFILES = {
+    linux: {
+      cmd: COMMANDS.unix,
+      transport: "Tern APC Sequence",
+      deps: "Checks PATH & ~/.bun/bin; auto-installs Bun >= 1.2.22, unzip, and wl-clipboard / xclip",
+      clip: "Wayland wl-paste / X11 xclip image paste via Ctrl+V or Alt+V",
+      exit: "Drops cleanly to interactive $SHELL on Ctrl+C or Quit",
+    },
+    macos: {
+      cmd: COMMANDS.unix,
+      transport: "Tern APC Sequence",
+      deps: "Checks PATH & ~/.bun/bin; auto-installs Bun >= 1.2.22 via official bun.sh/install",
+      clip: "Built-in osascript / pbcopy clipboard attachment with zero extra dependencies",
+      exit: "Drops cleanly to interactive $SHELL on Ctrl+C or Quit",
+    },
+    windows: {
+      cmd: COMMANDS.windows,
+      transport: "ConPTY OSC 877 (Native, no WSL)",
+      deps: "Checks PATH & %USERPROFILE%\\.bun\\bin\\bun.exe; installs Bun >= 1.2.22 and writes agy-tern.cmd",
+      clip: "PowerShell System.Windows.Forms clipboard + Windows .cmd argument quoting",
+      exit: "Hands pane to pwsh.exe, powershell.exe, or cmd.exe cleanly on Ctrl+C or Quit",
+    },
+  };
+
   function detectClientOs() {
-    const platformHint =
+    const hint =
       (navigator.userAgentData && navigator.userAgentData.platform) ||
       navigator.platform ||
       "";
     const ua = navigator.userAgent || "";
-    const combined = `${platformHint} ${ua}`.toLowerCase();
+    const combined = `${hint} ${ua}`.toLowerCase();
 
     if (combined.includes("win")) {
-      return { tab: "windows", label: "Windows 11" };
+      return { rail: "windows", detail: "windows", label: "Windows 11" };
     }
     if (combined.includes("mac") || combined.includes("darwin")) {
-      return { tab: "unix", label: "macOS" };
+      return { rail: "unix", detail: "macos", label: "macOS" };
     }
     if (combined.includes("linux") || combined.includes("x11")) {
-      return { tab: "unix", label: "Linux" };
+      return { rail: "unix", detail: "linux", label: "Linux" };
     }
-    return { tab: "unix", label: "macOS / Linux" };
+    return { rail: "unix", detail: "linux", label: "macOS / Linux" };
   }
 
-  // 1. OS-aware installer dock
-  const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+  // 1. Hero Command Rail
+  const railTabs = Array.from(document.querySelectorAll('.rail-tab[role="tab"]'));
   const commandPanel = document.getElementById("panel-command");
   const commandEl = document.getElementById("install-command");
   const detectedEl = document.querySelector("[data-detected-os]");
@@ -54,115 +133,92 @@
   const copyLabel = document.getElementById("copy-label");
   const copyStatus = document.getElementById("copy-status");
 
-  let activeTarget = "unix";
+  let activeRail = "unix";
   let copyTimer = null;
 
-  function setInstallerTab(target, moveFocus) {
+  function setRailTab(target, moveFocus) {
     if (!Object.prototype.hasOwnProperty.call(COMMANDS, target)) return;
-    activeTarget = target;
-    for (const tab of tabs) {
+    activeRail = target;
+    for (const tab of railTabs) {
       const selected = tab.dataset.target === target;
       tab.setAttribute("aria-selected", selected ? "true" : "false");
       tab.tabIndex = selected ? 0 : -1;
       if (selected && commandPanel) {
         commandPanel.setAttribute("aria-labelledby", tab.id);
       }
-      if (selected && moveFocus) {
-        tab.focus();
-      }
+      if (selected && moveFocus) tab.focus();
     }
-    if (commandEl) {
-      commandEl.textContent = COMMANDS[target];
-    }
-    if (copyBtn) {
-      copyBtn.dataset.copied = "false";
-    }
-    if (copyLabel) {
-      copyLabel.textContent = "Copy";
-    }
+    if (commandEl) commandEl.textContent = COMMANDS[target];
+    if (copyBtn) copyBtn.dataset.copied = "false";
+    if (copyLabel) copyLabel.textContent = "Copy";
   }
 
   const detected = detectClientOs();
-  if (detectedEl) {
-    detectedEl.textContent = `Detected: ${detected.label}`;
-  }
-  setInstallerTab(detected.tab, false);
+  if (detectedEl) detectedEl.textContent = `Detected ${detected.label}`;
+  setRailTab(detected.rail, false);
 
-  for (const tab of tabs) {
+  for (const tab of railTabs) {
     tab.addEventListener("click", function () {
-      setInstallerTab(tab.dataset.target, false);
+      setRailTab(tab.dataset.target, false);
     });
-
     tab.addEventListener("keydown", function (event) {
-      const index = tabs.indexOf(tab);
-      if (index === -1) return;
-      let nextIndex = null;
-      if (event.key === "ArrowRight") {
-        nextIndex = (index + 1) % tabs.length;
-      } else if (event.key === "ArrowLeft") {
-        nextIndex = (index - 1 + tabs.length) % tabs.length;
-      } else if (event.key === "Home") {
-        nextIndex = 0;
-      } else if (event.key === "End") {
-        nextIndex = tabs.length - 1;
-      }
-      if (nextIndex !== null) {
+      const idx = railTabs.indexOf(tab);
+      if (idx === -1) return;
+      let next = null;
+      if (event.key === "ArrowRight") next = (idx + 1) % railTabs.length;
+      else if (event.key === "ArrowLeft") next = (idx - 1 + railTabs.length) % railTabs.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = railTabs.length - 1;
+      if (next !== null) {
         event.preventDefault();
-        setInstallerTab(tabs[nextIndex].dataset.target, true);
+        setRailTab(railTabs[next].dataset.target, true);
       }
     });
   }
 
-  async function copyTextWithFeedback(text) {
-    let ok = false;
+  async function writeClipboard(text) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       try {
         await navigator.clipboard.writeText(text);
-        ok = true;
-      } catch (err) {
-        ok = false;
-      }
+        return true;
+      } catch (err) {}
     }
-    if (!ok) {
-      const area = document.createElement("textarea");
-      area.value = text;
-      area.setAttribute("readonly", "");
-      area.style.position = "fixed";
-      area.style.opacity = "0";
-      document.body.appendChild(area);
-      area.select();
-      try {
-        ok = document.execCommand("copy");
-      } catch (err) {
-        ok = false;
-      }
-      document.body.removeChild(area);
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch (err) {
+      ok = false;
     }
-
-    if (copyBtn && copyLabel) {
-      copyBtn.dataset.copied = ok ? "true" : "false";
-      copyLabel.textContent = ok ? "Copied" : "Copy failed";
-    }
-    if (copyStatus) {
-      copyStatus.textContent = ok
-        ? `Copied command: ${text}`
-        : "Clipboard unavailable; copy manually.";
-    }
-    if (copyTimer) window.clearTimeout(copyTimer);
-    copyTimer = window.setTimeout(function () {
-      if (copyBtn) copyBtn.dataset.copied = "false";
-      if (copyLabel) copyLabel.textContent = "Copy";
-    }, 2000);
+    document.body.removeChild(area);
+    return ok;
   }
 
   if (copyBtn) {
-    copyBtn.addEventListener("click", function () {
-      const text = COMMANDS[activeTarget] || "";
-      if (text) copyTextWithFeedback(text);
+    copyBtn.addEventListener("click", async function () {
+      const text = COMMANDS[activeRail] || "";
+      if (!text) return;
+      const ok = await writeClipboard(text);
+      copyBtn.dataset.copied = ok ? "true" : "false";
+      if (copyLabel) copyLabel.textContent = ok ? "Copied" : "Copy failed";
+      if (copyStatus) {
+        copyStatus.textContent = ok ? `Copied command: ${text}` : "Copy failed.";
+      }
+      if (copyTimer) window.clearTimeout(copyTimer);
+      copyTimer = window.setTimeout(function () {
+        copyBtn.dataset.copied = "false";
+        if (copyLabel) copyLabel.textContent = "Copy";
+      }, 2000);
     });
   }
 
-  // 2. Theme toggle + resolved theme detection
+  // 2. Theme toggle + resolved theme helper
   const themeToggle = document.getElementById("theme-toggle");
   const themeLabel = document.getElementById("theme-label");
 
@@ -180,14 +236,12 @@
     const next = active === "dark" ? "light" : "dark";
     themeToggle.setAttribute("aria-pressed", active === "dark" ? "true" : "false");
     themeToggle.setAttribute("aria-label", `Switch to ${next} theme`);
-    if (themeLabel) {
-      themeLabel.textContent = active === "dark" ? "Dark" : "Light";
-    }
+    if (themeLabel) themeLabel.textContent = active === "dark" ? "Dark" : "Light";
   }
 
   syncThemeButton();
 
-  // 3. Ambient dual-theme particle field (Antigravity orbital in Light, Tern stardust in Dark)
+  // 3. Ambient Dual-Theme Canvas (reads CSS custom properties directly)
   const canvas = document.getElementById("ambient-canvas");
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const colorSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -220,28 +274,28 @@
       return x - Math.floor(x);
     }
 
-    const lightParticles = Array.from({ length: 190 }, function (_, i) {
+    const lightParticles = Array.from({ length: 180 }, function (_, i) {
       return {
-        angle: (i / 190) * Math.PI * 2 + seeded(i, 1) * 0.14,
-        radiusFactor: 0.32 + seeded(i, 2) * 0.56,
-        speed: (seeded(i, 3) > 0.5 ? 1 : -1) * (0.00018 + seeded(i, 4) * 0.00035),
+        angle: (i / 180) * Math.PI * 2 + seeded(i, 1) * 0.14,
+        radiusFactor: 0.34 + seeded(i, 2) * 0.56,
+        speed: (seeded(i, 3) > 0.5 ? 1 : -1) * (0.00018 + seeded(i, 4) * 0.00032),
         len: 4 + seeded(i, 5) * 9,
-        alpha: 0.25 + seeded(i, 6) * 0.52,
+        alpha: 0.22 + seeded(i, 6) * 0.44,
         slot: i % 5,
       };
     });
 
-    const darkParticles = Array.from({ length: 420 }, function (_, i) {
-      const band = i < 290;
+    const darkParticles = Array.from({ length: 380 }, function (_, i) {
+      const band = i < 260;
       const sx = band ? seeded(i, 11) * 0.78 : seeded(i, 12);
-      const sy = band ? 0.26 + sx * 0.72 + seeded(i, 13) * 0.48 : seeded(i, 14);
+      const sy = band ? 0.28 + sx * 0.7 + seeded(i, 13) * 0.46 : seeded(i, 14);
       return {
         x: sx,
         y: Math.min(1.04, sy),
-        vx: 0.00004 + seeded(i, 15) * 0.00012,
-        vy: -(0.00005 + seeded(i, 16) * 0.00014),
-        size: band ? 1.3 + seeded(i, 17) * 2.1 : 1.0 + seeded(i, 18) * 1.4,
-        alpha: band ? 0.32 + seeded(i, 19) * 0.55 : 0.14 + seeded(i, 20) * 0.35,
+        vx: 0.00004 + seeded(i, 15) * 0.00011,
+        vy: -(0.00005 + seeded(i, 16) * 0.00013),
+        size: band ? 1.3 + seeded(i, 17) * 2.0 : 1.0 + seeded(i, 18) * 1.4,
+        alpha: band ? 0.30 + seeded(i, 19) * 0.52 : 0.14 + seeded(i, 20) * 0.32,
         slot: band ? i % 3 : 3,
       };
     });
@@ -322,11 +376,8 @@
     function restartCanvas() {
       if (rafId) window.cancelAnimationFrame(rafId);
       rafId = 0;
-      if (reducedMotionQuery.matches) {
-        drawFrame(0, false);
-      } else {
-        rafId = window.requestAnimationFrame(loop);
-      }
+      if (reducedMotionQuery.matches) drawFrame(0, false);
+      else rafId = window.requestAnimationFrame(loop);
     }
 
     resizeCanvas();
@@ -336,20 +387,17 @@
       resizeCanvas();
       drawFrame(performance.now(), false);
     });
-
     window.addEventListener("pointermove", function (ev) {
       if (vw > 0 && vh > 0) {
         pointerX = ev.clientX / vw;
         pointerY = ev.clientY / vh;
       }
     }, { passive: true });
-
     document.addEventListener("visibilitychange", function () {
       if (!document.hidden && !reducedMotionQuery.matches && !rafId) {
         rafId = window.requestAnimationFrame(loop);
       }
     });
-
     if (colorSchemeQuery.addEventListener) {
       colorSchemeQuery.addEventListener("change", function () {
         syncThemeButton();
@@ -357,7 +405,6 @@
         drawFrame(performance.now(), false);
       });
     }
-
     if (themeToggle) {
       themeToggle.addEventListener("click", function () {
         const next = resolvedTheme() === "dark" ? "light" : "dark";
@@ -370,54 +417,44 @@
         drawFrame(performance.now(), false);
       });
     }
-  } else if (themeToggle) {
-    themeToggle.addEventListener("click", function () {
-      const next = resolvedTheme() === "dark" ? "light" : "dark";
-      document.documentElement.dataset.theme = next;
-      try {
-        localStorage.setItem("agy-tern-theme", next);
-      } catch (err) {}
-      syncThemeButton();
-    });
   }
 
-  // 4. Showcase mode switcher (3 Screenshots + Live Dock Glide Demo) + Lightbox
+  // 4. Unified Surface Stage + Interactive Dock Glide Demo + Lightbox
   const stageTabs = Array.from(document.querySelectorAll("[data-shot]"));
   const stageMedia = document.getElementById("stage-media");
   const demoStage = document.getElementById("demo-stage");
   const showcaseImg = document.getElementById("showcase-img");
   const showcaseCaption = document.getElementById("showcase-caption");
+  const expandBtn = document.getElementById("open-lightbox-btn");
   const lightbox = document.getElementById("lightbox");
   const lightboxImg = document.getElementById("lightbox-img");
   const lightboxTitle = document.getElementById("lightbox-title");
   const closeLightboxBtn = document.getElementById("close-lightbox");
 
   let activeShotKey = "conversation";
-  let lastTriggerEl = null;
+  let lastTrigger = null;
 
   function selectStage(key) {
     for (const btn of stageTabs) {
       btn.setAttribute("aria-pressed", btn.dataset.shot === key ? "true" : "false");
     }
-
     if (key === "demo") {
       if (stageMedia) stageMedia.hidden = true;
       if (demoStage) demoStage.hidden = false;
+      if (expandBtn) expandBtn.disabled = true;
       return;
     }
-
     const shot = SHOTS[key];
     if (!shot) return;
     activeShotKey = key;
     if (demoStage) demoStage.hidden = true;
     if (stageMedia) stageMedia.hidden = false;
+    if (expandBtn) expandBtn.disabled = false;
     if (showcaseImg) {
       showcaseImg.src = shot.src;
       showcaseImg.alt = shot.alt;
     }
-    if (showcaseCaption) {
-      showcaseCaption.textContent = shot.caption;
-    }
+    if (showcaseCaption) showcaseCaption.textContent = shot.caption;
   }
 
   for (const btn of stageTabs) {
@@ -429,80 +466,122 @@
   function openLightbox(triggerEl) {
     if (!lightbox || typeof lightbox.showModal !== "function") return;
     const shot = SHOTS[activeShotKey] || SHOTS.conversation;
-    lastTriggerEl = triggerEl || null;
+    lastTrigger = triggerEl || null;
     if (lightboxImg) {
       lightboxImg.src = shot.src;
       lightboxImg.alt = shot.alt;
     }
-    if (lightboxTitle) {
-      lightboxTitle.textContent = shot.caption;
-    }
+    if (lightboxTitle) lightboxTitle.textContent = shot.caption;
     lightbox.showModal();
   }
 
-  const openTrigger = document.getElementById("open-lightbox");
-  const openBtn = document.getElementById("open-lightbox-btn");
-  if (openTrigger) openTrigger.addEventListener("click", function () { openLightbox(openTrigger); });
-  if (openBtn) openBtn.addEventListener("click", function () { openLightbox(openBtn); });
-
-  if (closeLightboxBtn && lightbox) {
-    closeLightboxBtn.addEventListener("click", function () {
-      lightbox.close();
-    });
-  }
+  const openImgTrigger = document.getElementById("open-lightbox");
+  if (openImgTrigger) openImgTrigger.addEventListener("click", function () { openLightbox(openImgTrigger); });
+  if (expandBtn) expandBtn.addEventListener("click", function () { openLightbox(expandBtn); });
+  if (closeLightboxBtn && lightbox) closeLightboxBtn.addEventListener("click", function () { lightbox.close(); });
   if (lightbox) {
-    lightbox.addEventListener("click", function (event) {
-      if (event.target === lightbox) {
-        lightbox.close();
-      }
+    lightbox.addEventListener("click", function (ev) {
+      if (ev.target === lightbox) lightbox.close();
     });
     lightbox.addEventListener("close", function () {
-      if (lastTriggerEl && typeof lastTriggerEl.focus === "function") {
-        lastTriggerEl.focus();
-      }
+      if (lastTrigger && typeof lastTrigger.focus === "function") lastTrigger.focus();
     });
   }
 
-  // Interactive Live Dock Glide Simulation
+  // Interactive Dock Glide Demo controls
+  const chipModel = document.getElementById("chip-model");
+  const chipEffort = document.getElementById("chip-effort");
+  const MODELS = ["Gemini 3 Pro", "Orchestrator", "Gemini 3 Flash"];
+  const EFFORTS = ["High", "Medium", "Low"];
+  let modelIdx = 0;
+  let effortIdx = 0;
+
+  if (chipModel) {
+    chipModel.addEventListener("click", function () {
+      modelIdx = (modelIdx + 1) % MODELS.length;
+      chipModel.textContent = `Model: ${MODELS[modelIdx]}`;
+    });
+  }
+  if (chipEffort) {
+    chipEffort.addEventListener("click", function () {
+      effortIdx = (effortIdx + 1) % EFFORTS.length;
+      chipEffort.textContent = `Effort: ${EFFORTS[effortIdx]}`;
+    });
+  }
+
   const demoForm = document.getElementById("demo-form");
   const demoInput = document.getElementById("demo-input");
   const demoStream = document.getElementById("demo-stream");
   const demoReset = document.getElementById("demo-reset");
   const demoChips = Array.from(document.querySelectorAll(".demo-suggest-chip"));
 
-  function appendDemoLine(text, cls) {
-    if (!demoStream) return;
-    const div = document.createElement("div");
-    div.className = `demo-msg ${cls}`;
-    div.textContent = text;
-    demoStream.appendChild(div);
-  }
-
-  function triggerDockRun(promptText) {
-    if (!demoStage || !demoStream) return;
-    const prompt = (promptText || "").trim();
-    if (!prompt) return;
+  function runDemoPrompt(raw) {
+    const prompt = (raw || "").trim();
+    if (!prompt || !demoStage || !demoStream) return;
     demoStage.dataset.dock = "floor";
     demoStream.textContent = "";
-    appendDemoLine(`> ${prompt}`, "demo-msg-user");
-    appendDemoLine("ACP session/prompt -> spawning verified agy tool pipeline", "demo-msg-tool");
-    appendDemoLine("Updated workspace state (+14 / -2) · 267/267 tests passing", "demo-msg-diff");
+
+    const userBubble = document.createElement("div");
+    userBubble.className = "demo-bubble-user";
+    userBubble.textContent = prompt;
+    demoStream.appendChild(userBubble);
+
+    const diffBlock = document.createElement("div");
+    diffBlock.className = "demo-diff-block";
+    diffBlock.innerHTML = "";
+    const diffLine = document.createElement("span");
+    diffLine.textContent = `[${MODELS[modelIdx]} · ${EFFORTS[effortIdx]}] `;
+    const diffStat = document.createElement("span");
+    diffStat.className = "demo-diff-stat";
+    diffStat.textContent = "Edit src/ui.tsx (+14 / -2)";
+    diffBlock.appendChild(diffLine);
+    diffBlock.appendChild(diffStat);
+    demoStream.appendChild(diffBlock);
+
+    const permBar = document.createElement("div");
+    permBar.className = "demo-perm-bar";
+    const permText = document.createElement("span");
+    permText.textContent = "Permission request: run focused verification tests";
+    const permActions = document.createElement("div");
+    permActions.className = "demo-perm-actions";
+
+    const allowBtn = document.createElement("button");
+    allowBtn.type = "button";
+    allowBtn.className = "perm-allow-btn";
+    allowBtn.textContent = "Allow once";
+    const rejectBtn = document.createElement("button");
+    rejectBtn.type = "button";
+    rejectBtn.className = "perm-reject-btn";
+    rejectBtn.textContent = "Reject once";
+
+    function resolvePermission(choice) {
+      permText.textContent = `Resolved with server optionId: "${choice}"`;
+      allowBtn.disabled = true;
+      rejectBtn.disabled = true;
+    }
+
+    allowBtn.addEventListener("click", function () { resolvePermission("allow_once"); });
+    rejectBtn.addEventListener("click", function () { resolvePermission("reject_once"); });
+    permActions.appendChild(allowBtn);
+    permActions.appendChild(rejectBtn);
+    permBar.appendChild(permText);
+    permBar.appendChild(permActions);
+    demoStream.appendChild(permBar);
+
     if (demoInput) demoInput.value = "";
   }
 
   if (demoForm) {
-    demoForm.addEventListener("submit", function (event) {
-      event.preventDefault();
-      triggerDockRun(demoInput ? demoInput.value : "");
+    demoForm.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      runDemoPrompt(demoInput ? demoInput.value : "");
     });
   }
-
   for (const chip of demoChips) {
     chip.addEventListener("click", function () {
-      triggerDockRun(chip.dataset.prompt || chip.textContent);
+      runDemoPrompt(chip.dataset.prompt || chip.textContent);
     });
   }
-
   if (demoReset && demoStage && demoStream) {
     demoReset.addEventListener("click", function () {
       demoStage.dataset.dock = "center";
@@ -511,7 +590,230 @@
     });
   }
 
-  // 5. Scroll choreography & Chapter Rail
+  // 5. Deep Sapphire Protocol Inspector
+  const pipeNodes = Array.from(document.querySelectorAll('.pipe-node[role="tab"]'));
+  const protoTitle = document.getElementById("proto-title");
+  const protoDesc = document.getElementById("proto-desc");
+  const protoTransport = document.getElementById("proto-transport");
+  const protoBoundary = document.getElementById("proto-boundary");
+  const protoPayload = document.getElementById("proto-payload");
+
+  function selectProtocolNode(key) {
+    const info = PROTOCOL_DATA[key];
+    if (!info) return;
+    for (const node of pipeNodes) {
+      node.setAttribute("aria-selected", node.dataset.node === key ? "true" : "false");
+    }
+    if (protoTitle) protoTitle.textContent = info.title;
+    if (protoDesc) protoDesc.textContent = info.desc;
+    if (protoTransport) protoTransport.textContent = info.transport;
+    if (protoBoundary) protoBoundary.textContent = info.boundary;
+    if (protoPayload) {
+      protoPayload.textContent = "";
+      const code = document.createElement("code");
+      code.textContent = info.payload;
+      protoPayload.appendChild(code);
+    }
+  }
+
+  for (const node of pipeNodes) {
+    node.addEventListener("click", function () {
+      selectProtocolNode(node.dataset.node);
+    });
+  }
+
+  // 6. Keyboard-First Command Workbench
+  const wbTriggers = Array.from(document.querySelectorAll('.wb-trigger[role="tab"]'));
+  const wbTitle = document.getElementById("wb-title");
+  const wbBadge = document.getElementById("wb-badge");
+  const wbBody = document.getElementById("wb-body");
+
+  const WORKBENCH_VIEWS = {
+    dock: {
+      title: "Centered Startup Composer & Keys",
+      badge: "Interactive Motion",
+      copy: "Empty desktop tabs open with the rounded 92ch composer centered below the logo crest. Typing any prompt glides the composer cleanly to the bottom floor while preserving scrollback focus.",
+      metrics: [
+        ["Idle State", "Centered Lift"],
+        ["First Keypress", "Spring Glide to Floor"],
+        ["Reduced Motion", "Instant Snap"],
+      ],
+      items: [
+        ["Shift + Tab", "Cycle reasoning mode"],
+        ["Ctrl + O", "Expand or collapse tool work"],
+        ["Ctrl + V", "Attach screenshot image"],
+      ],
+    },
+    subagents: {
+      title: "Subagent Trees & Schema-Validated Modals",
+      badge: "ACP Elicitation",
+      copy: "Renders concurrent subagent task groups, unified code diffs, and structured elicitation/create dialogs over Tern with server-issued permission option IDs.",
+      metrics: [
+        ["Subagent Tree", "Grouped Cards"],
+        ["Approvals", "allow_once / reject_once"],
+        ["Modals", "Typed JSON Schema"],
+      ],
+      items: [
+        ["SubagentGroupCard", "Streams concurrent tool calls cleanly"],
+        ["Unified Diff Hunk", "Syntax + line numbers with one-click copy"],
+        ["elicitation/create", "Keyboard-navigable choice & custom input"],
+      ],
+    },
+    commands: {
+      title: "Official Slash-Command & @File Parity",
+      badge: "ACP + Local Registry",
+      copy: "Direct autocomplete and execution parity for Antigravity commands, Orchestrator model presets, effort toggles, and fuzzy gitignored @file attachments.",
+      metrics: [
+        ["/model presets", "Orchestrator Ready"],
+        ["@file match", "Fuzzy + Gitignored"],
+        ["Prompt Queue", "/queue /templates"],
+      ],
+      items: [
+        ["/model · /effort · /mode", "Configure reasoning model, depth, and approval mode"],
+        ["/tasks · /changes · /rewind", "Inspect running tasks, git diff, or roll back state"],
+        ["/account · /credits · /help", "Authenticate via official CLI and view quotas"],
+      ],
+    },
+    exit: {
+      title: "Clean Return-to-Shell on Ctrl+C or Quit",
+      badge: "Process Lifecycle",
+      copy: "When Tern launches agy-tern directly without a parent interactive shell, pressing Ctrl+C, clicking Quit, or running /quit closes ACP cleanly and replaces the process with your shell.",
+      metrics: [
+        ["Linux & macOS", "exec $SHELL -l"],
+        ["Windows 11", "pwsh.exe / cmd.exe"],
+        ["Shutdown Cleanup", "Cancels Open ACP"],
+      ],
+      items: [
+        ["Ctrl+C / Quit / /quit", "Terminates agy subprocess before handing pane to shell"],
+        ["AGY_TERN_NO_SHELL_FALLBACK=1", "Exits directly without spawning interactive shell"],
+        ["No orphaned processes", "SIGINT / SIGTERM / SIGHUP forwarded cleanly"],
+      ],
+    },
+    updater: {
+      title: "Cross-Platform Self-Updater & Doctor",
+      badge: "SHA-256 Verified",
+      copy: "Run agy-tern update on Linux, macOS, or native Windows 11 to verify checksums against SHA256SUMS.txt, reject unsafe archive paths, update launchers, and refresh agy-tern-bridge.",
+      metrics: [
+        ["Checksum", "SHA-256 Required"],
+        ["Archive Guard", "Rejects ../ and Links"],
+        ["Startup Check", "Once Per 24 Hours"],
+      ],
+      items: [
+        ["agy-tern update", "Downloads, verifies, swaps release, refreshes bridge"],
+        ["agy-tern update --check", "Reads remote tag without changing local files"],
+        ["agy-tern --doctor", "Verifies Bun, agy acp support, and Tern protocol"],
+      ],
+    },
+  };
+
+  function renderWorkbench(key) {
+    const view = WORKBENCH_VIEWS[key];
+    if (!view || !wbBody) return;
+    for (const btn of wbTriggers) {
+      btn.setAttribute("aria-selected", btn.dataset.wb === key ? "true" : "false");
+    }
+    if (wbTitle) wbTitle.textContent = view.title;
+    if (wbBadge) wbBadge.textContent = view.badge;
+
+    wbBody.textContent = "";
+    const wrap = document.createElement("div");
+    wrap.className = "wb-artifact-block";
+
+    const p = document.createElement("p");
+    p.className = "wb-copy";
+    p.textContent = view.copy;
+    wrap.appendChild(p);
+
+    const grid = document.createElement("div");
+    grid.className = "wb-kv-grid";
+    for (const pair of view.metrics) {
+      const m = document.createElement("div");
+      m.className = "wb-metric";
+      const k = document.createElement("span");
+      k.className = "wb-metric-label";
+      k.textContent = pair[0];
+      const v = document.createElement("span");
+      v.className = "wb-metric-val";
+      v.textContent = pair[1];
+      m.appendChild(k);
+      m.appendChild(v);
+      grid.appendChild(m);
+    }
+    wrap.appendChild(grid);
+
+    const list = document.createElement("div");
+    list.className = "wb-code-list";
+    for (const item of view.items) {
+      const row = document.createElement("div");
+      row.className = "wb-code-item";
+      const left = document.createElement("strong");
+      left.textContent = item[0];
+      const right = document.createElement("span");
+      right.textContent = item[1];
+      row.appendChild(left);
+      row.appendChild(right);
+      list.appendChild(row);
+    }
+    wrap.appendChild(list);
+
+    wbBody.appendChild(wrap);
+  }
+
+  for (const btn of wbTriggers) {
+    btn.addEventListener("click", function () {
+      renderWorkbench(btn.dataset.wb);
+    });
+  }
+
+  // 7. Interactive OS Installer Console
+  const osBlades = Array.from(document.querySelectorAll('.os-blade[role="tab"]'));
+  const osCmdText = document.getElementById("os-cmd-text");
+  const osTransport = document.getElementById("os-transport");
+  const osDeps = document.getElementById("os-deps");
+  const osClip = document.getElementById("os-clip");
+  const osExit = document.getElementById("os-exit");
+  const osCopyBtn = document.getElementById("os-copy-btn");
+  const osCopyLabel = document.getElementById("os-copy-label");
+  let activeOsKey = "linux";
+  let osCopyTimer = null;
+
+  function selectOsDetail(key) {
+    const profile = OS_PROFILES[key];
+    if (!profile) return;
+    activeOsKey = key;
+    for (const blade of osBlades) {
+      blade.setAttribute("aria-selected", blade.dataset.osDetail === key ? "true" : "false");
+    }
+    if (osCmdText) osCmdText.textContent = profile.cmd;
+    if (osTransport) osTransport.textContent = profile.transport;
+    if (osDeps) osDeps.textContent = profile.deps;
+    if (osClip) osClip.textContent = profile.clip;
+    if (osExit) osExit.textContent = profile.exit;
+    if (osCopyLabel) osCopyLabel.textContent = "Copy command";
+  }
+
+  selectOsDetail(detected.detail);
+
+  for (const blade of osBlades) {
+    blade.addEventListener("click", function () {
+      selectOsDetail(blade.dataset.osDetail);
+    });
+  }
+
+  if (osCopyBtn) {
+    osCopyBtn.addEventListener("click", async function () {
+      const profile = OS_PROFILES[activeOsKey];
+      if (!profile) return;
+      const ok = await writeClipboard(profile.cmd);
+      if (osCopyLabel) osCopyLabel.textContent = ok ? "Copied" : "Copy failed";
+      if (osCopyTimer) window.clearTimeout(osCopyTimer);
+      osCopyTimer = window.setTimeout(function () {
+        if (osCopyLabel) osCopyLabel.textContent = "Copy command";
+      }, 2000);
+    });
+  }
+
+  // 8. Scroll Reveal Choreography
   const reveals = Array.from(document.querySelectorAll(".reveal"));
   if ("IntersectionObserver" in window && !reducedMotionQuery.matches) {
     const observer = new IntersectionObserver(
@@ -534,31 +836,7 @@
     }
   }
 
-  const chapters = Array.from(document.querySelectorAll("[data-chapter]"));
-  const railLinks = Array.from(document.querySelectorAll("[data-rail]"));
-  if ("IntersectionObserver" in window && chapters.length && railLinks.length) {
-    const railObserver = new IntersectionObserver(
-      function (entries) {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          const id = entry.target.getAttribute("data-chapter");
-          for (const link of railLinks) {
-            if (link.dataset.rail === id) {
-              link.setAttribute("aria-current", "location");
-            } else {
-              link.removeAttribute("aria-current");
-            }
-          }
-        }
-      },
-      { threshold: 0.35 }
-    );
-    for (const sec of chapters) {
-      railObserver.observe(sec);
-    }
-  }
-
-  // 6. Non-blocking GitHub release tag hydration
+  // 9. Non-blocking GitHub release version hydration
   if (window.fetch) {
     window
       .fetch("https://api.github.com/repos/oktavsm/agy-tern/releases/latest", {
