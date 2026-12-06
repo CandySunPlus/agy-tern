@@ -1065,7 +1065,40 @@
     }
   }
 
-  // 9. Non-blocking GitHub release version hydration
+  // 9. Product Film Controls
+  const introVideo = document.getElementById("intro-video");
+  const filmPlayBtn = document.getElementById("film-play-btn");
+
+  function syncFilmButton() {
+    if (!introVideo || !filmPlayBtn) return;
+    const isPlaying = !introVideo.paused && !introVideo.ended;
+    filmPlayBtn.setAttribute("aria-pressed", isPlaying ? "true" : "false");
+    const nextLabel = isPlaying ? "Pause film" : "Play film";
+    filmPlayBtn.setAttribute("aria-label", nextLabel);
+    const span = filmPlayBtn.querySelector(":scope > span");
+    if (span) {
+      span.textContent = nextLabel;
+      hydrateKineticRoll(filmPlayBtn);
+    }
+  }
+
+  if (introVideo && filmPlayBtn) {
+    filmPlayBtn.addEventListener("click", function () {
+      if (introVideo.paused || introVideo.ended) {
+        const playPromise = introVideo.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch(function () {});
+        }
+      } else {
+        introVideo.pause();
+      }
+    });
+    introVideo.addEventListener("play", syncFilmButton);
+    introVideo.addEventListener("pause", syncFilmButton);
+    introVideo.addEventListener("ended", syncFilmButton);
+  }
+
+  // 10. Non-blocking GitHub release version hydration
   if (window.fetch) {
     window
       .fetch("https://api.github.com/repos/oktavsm/agy-tern/releases/latest", {

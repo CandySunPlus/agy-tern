@@ -937,6 +937,54 @@ main,
   font-weight: 600;
 }
 
+/* Section: Product Film Stage */
+.film-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.film-meta-sep {
+  color: var(--border-strong);
+  font-family: var(--font-mono);
+}
+
+.film-bezel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.film-play-trigger {
+  background-image: var(--lg-btn-primary-bg);
+  border-color: var(--lg-border-strong);
+  color: var(--primary-text);
+  box-shadow: var(--lg-shadow-btn-primary);
+}
+
+.film-play-trigger:hover {
+  background-image: var(--lg-btn-primary-hover);
+  box-shadow: var(--lg-shadow-btn-primary-hover);
+}
+
+.film-viewport {
+  position: relative;
+  aspect-ratio: var(--aspect-video);
+  width: 100%;
+  background-color: var(--bg-well);
+}
+
+.film-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background-color: var(--bg-well);
+}
+
 /* Interactive Live Dock Glide Simulation */
 .demo-viewport {
   background-image: var(--lg-well);

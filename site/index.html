@@ -64,6 +64,7 @@
         </a>
 
         <nav class="main-nav" aria-label="Primary navigation">
+          <a class="nav-link" href="#film" data-kinetic="roll">Film</a>
           <a class="nav-link" href="#surface" data-kinetic="roll">Surface</a>
           <a class="nav-link" href="#protocol" data-kinetic="roll">Protocol</a>
           <a class="nav-link" href="#workbench" data-kinetic="roll">Workbench</a>
@@ -223,6 +224,7 @@
           </div>
 
           <div class="hero-links hero-enter">
+            <a class="btn-secondary-pill" href="#film" data-glass="btn" data-spotlight data-kinetic="roll"><span>Watch 45s film</span></a>
             <a class="btn-secondary-pill" href="#surface" data-glass="btn" data-spotlight data-kinetic="roll"><span>Explore surface</span></a>
             <a
               class="btn-secondary-pill"
@@ -236,6 +238,75 @@
             >
             <a class="draw-link" href="install.sh" data-kinetic="roll">install.sh</a>
             <a class="draw-link" href="install.ps1" data-kinetic="roll">install.ps1</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="section film-section" id="film">
+        <div class="container">
+          <div class="section-head reveal">
+            <h2 class="section-title" data-kinetic="wave">Forty-five seconds inside Tern.</h2>
+            <p class="section-lead">
+              Watch a narrated walkthrough covering native controls, inline syntax diffs, explicit
+              permission modals, and one-command setup.
+            </p>
+          </div>
+
+          <div class="surface-stage film-stage reveal" data-glass="card" data-spotlight>
+            <div class="stage-bezel">
+              <div class="film-meta">
+                <span class="stage-status-tag">Product Film</span>
+                <span class="film-meta-sep" aria-hidden="true">/</span>
+                <span class="stage-status-text">0:45 · 1080p · English VO</span>
+              </div>
+
+              <div class="film-bezel-actions">
+                <button
+                  type="button"
+                  class="stage-action-btn film-play-trigger"
+                  id="film-play-btn"
+                  data-glass="btn-primary"
+                  data-spotlight
+                  data-kinetic="roll"
+                  aria-pressed="false"
+                >
+                  <span>Play film</span>
+                </button>
+                <a
+                  class="stage-action-btn"
+                  href="assets/agy-tern-intro.mp4"
+                  download="agy-tern-intro.mp4"
+                  data-glass="btn"
+                  data-spotlight
+                  data-kinetic="roll"
+                >
+                  <span>Download MP4</span>
+                </a>
+              </div>
+            </div>
+
+            <div class="film-viewport" id="film-viewport">
+              <video
+                class="film-video"
+                id="intro-video"
+                controls
+                playsinline
+                preload="metadata"
+                poster="assets/intro-poster.png"
+                width="1920"
+                height="1080"
+              >
+                <source src="assets/agy-tern-intro.mp4" type="video/mp4" />
+                <track kind="captions" src="assets/agy-tern-intro.vtt" srclang="en" label="English" />
+              </video>
+            </div>
+
+            <div class="stage-statusbar">
+              <span class="stage-status-text"
+                >Narrated product film built with Remotion in monochrome Liquid Glass.</span
+              >
+              <span class="stage-status-tag">1080p · English Captions</span>
+            </div>
           </div>
         </div>
       </section>

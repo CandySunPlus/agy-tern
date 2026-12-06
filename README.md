@@ -22,6 +22,7 @@
 
   <p>
     <a href="https://agy-tern.oktaavsm.xyz">Website</a> ·
+    <a href="https://agy-tern.oktaavsm.xyz/#film">Video</a> ·
     <a href="#install">Install</a> ·
     <a href="#architecture">Architecture</a> ·
     <a href="#features">Features</a> ·
@@ -36,6 +37,14 @@
 > **Third-party notice:** `agy-tern` is an independent open-source frontend, not an official Google or Stencil product. Authentication, credentials, model routing, tool execution, and Google API traffic remain inside the official `agy` CLI (`agy acp --sandbox`).
 
 <br />
+
+<p align="center">
+  <a href="https://agy-tern.oktaavsm.xyz/#film">
+    <img src="assets/intro-poster.png" alt="Watch the 45-second agy-tern introduction video with English voice-over" width="100%" />
+  </a>
+  <br />
+  <sub><strong>45-second narrated overview (English VO)</strong>: <a href="https://agy-tern.oktaavsm.xyz/#film">Watch on the landing page</a> · <a href="https://agy-tern.oktaavsm.xyz/assets/agy-tern-intro.mp4">Direct MP4 (1080p)</a></sub>
+</p>
 
 <p align="center">
   <img src="assets/preview-conversation.png" alt="agy-tern conversation transcript with clickable tasks, inline diffs, and centered rounded composer" width="100%" />

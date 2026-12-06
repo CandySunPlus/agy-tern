@@ -215,6 +215,7 @@
   --size-diagram-stroke: 1.5px;
   --size-stage-min-h: 440px;
   --size-scrollbar: 10px;
+  --aspect-video: 16 / 9;
 
   --measure-container: 1160px;
   --measure-rail: 1000px;
