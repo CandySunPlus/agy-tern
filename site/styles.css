@@ -181,7 +181,7 @@ main,
   -webkit-mask-composite: xor;
   mask: var(--lg-rim-mask);
   mask-composite: exclude;
-  opacity: 0.72;
+  opacity: 0.85;
   pointer-events: none;
   z-index: 3;
   transition: opacity var(--dur-base) var(--ease-out);
@@ -655,7 +655,7 @@ main,
 
 .rail-copy-btn[data-copied="true"] {
   background-image: var(--lg-btn-emerald-bg);
-  border-color: var(--emerald);
+  border-color: var(--lg-border-strong);
   color: var(--emerald-text);
 }
 
@@ -1063,7 +1063,7 @@ main,
 
 .perm-allow-btn {
   background-image: var(--lg-btn-emerald-bg);
-  border: var(--border-hairline) solid var(--emerald);
+  border: var(--border-hairline) solid var(--lg-border-strong);
   color: var(--emerald-text);
 }
 

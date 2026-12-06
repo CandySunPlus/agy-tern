@@ -435,6 +435,7 @@
           cs.getPropertyValue("--particle-5").trim() || "currentColor",
         ],
         aura: cs.getPropertyValue("--cursor-aura").trim() || "transparent",
+        silk: cs.getPropertyValue("--silk-stroke").trim() || "transparent",
       };
     }
 
@@ -495,6 +496,29 @@
         pointerSpeed = Math.min(1, Math.hypot(dxp, dyp) / 60);
       } else {
         pointerSpeed *= 0.92;
+      }
+
+      if (tokens.silk !== "transparent") {
+        ctx.save();
+        ctx.strokeStyle = tokens.silk;
+        ctx.lineWidth = 1.4;
+        const drift = animate ? t * 0.00028 : 0;
+        for (let w = 0; w < 7; w += 1) {
+          const baseY = vh * (0.12 + w * 0.13);
+          const amp = 26 + (w % 3) * 14;
+          const phase = drift + w * 0.85;
+          ctx.beginPath();
+          for (let x = -40; x <= vw + 40; x += 48) {
+            const y =
+              baseY +
+              Math.sin(x * 0.0032 + phase) * amp +
+              Math.cos(x * 0.0017 - phase * 0.6) * (amp * 0.45);
+            if (x === -40) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
       }
 
       if (pointerActive && animate && tokens.aura !== "transparent") {
