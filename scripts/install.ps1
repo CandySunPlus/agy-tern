@@ -5,6 +5,7 @@ param(
   [string]$Version = "",
   [string]$Repo = $(if ($env:AGY_TERN_REPO) { $env:AGY_TERN_REPO } else { "oktavsm/agy-tern" }),
   [switch]$NoDoctor,
+  [switch]$NoAutoBun,
   [switch]$NoTernPlugin,
   [switch]$ConfigureTern,
   [switch]$Help
@@ -15,19 +16,21 @@ $ErrorActionPreference = "Stop"
 if ($Help) {
   @"
 Usage:
-  irm https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.ps1 | iex
-  .\scripts\install.ps1 [-Force] [-Uninstall] [-Version TAG] [-Repo OWNER/REPO] [-NoDoctor] [-NoTernPlugin] [-ConfigureTern]
+  irm https://agy-tern.oktaavsm.xyz/install.ps1 | iex
+  .\scripts\install.ps1 [-Force] [-Uninstall] [-Version TAG] [-Repo OWNER/REPO] [-NoAutoBun] [-NoDoctor] [-NoTernPlugin] [-ConfigureTern]
 
 Installs agy-tern for native Windows into %LOCALAPPDATA%\agy-tern\bin\agy-tern.cmd:
+  - Auto-detects Windows build/architecture and automatically installs or upgrades Bun (>= 1.2.22) if missing unless -NoAutoBun is passed.
   - When run remotely (via irm | iex), downloads the verified release archive from GitHub Releases into %LOCALAPPDATA%\agy-tern\data\current.
   - When run inside a local git clone, installs dependencies and builds dist\cli.js from source.
   - When Tern is detected, installs the optional agy-tern-bridge plugin into %APPDATA%\Tern\plugins\agy-tern-bridge unless -NoTernPlugin is passed.
 
 Options:
-  -Version TAG     Install a specific release tag from GitHub Releases (e.g. v3.1.0)
+  -Version TAG     Install a specific release tag from GitHub Releases (e.g. v3.1.2)
   -Repo REPO       Override GitHub repository (default: oktavsm/agy-tern)
   -Force           Replace an existing non-agy-tern file at %LOCALAPPDATA%\agy-tern\bin\agy-tern.cmd
   -Uninstall       Remove agy-tern.cmd shim, standalone data directory, and Tern bridge plugin
+  -NoAutoBun       Do not automatically install or upgrade Bun if missing or older than 1.2.22
   -NoDoctor        Skip running ``agy-tern --doctor`` after installation
   -NoTernPlugin    Skip installing the optional Tern bridge plugin
   -ConfigureTern   Safely merge agent_command ("agy-tern") into %APPDATA%\Tern\settings.json (creates settings.json.bak)
@@ -93,27 +96,95 @@ function Refresh-SessionPath {
   }
 }
 
-if (-not (Get-Command bun -ErrorAction SilentlyContinue)) {
-  $defaultBunExe = Join-Path $HOME ".bun\bin\bun.exe"
-  if (Test-Path -LiteralPath $defaultBunExe) {
-    $env:Path = "$(Split-Path -Parent $defaultBunExe);$env:Path"
-  } elseif ($env:AGY_TERN_INSTALL_BUN -eq "1") {
-    Write-Host "Bun not found; installing Bun..."
+function Show-DetectedPlatform {
+  $arch = $env:PROCESSOR_ARCHITECTURE
+  try {
+    $runtimeArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+    if ($runtimeArch) { $arch = "$runtimeArch" }
+  } catch {
+  }
+  $build = [System.Environment]::OSVersion.Version.Build
+  if ($build -ge 22000) {
+    Write-Host "Detected platform: Windows 11 (Build $build, $arch)"
+  } else {
+    Write-Host "Detected platform: Windows (Build $build, $arch)"
+    Write-Host "Note: Tern native ConPTY transport targets Windows 11."
+  }
+}
+
+function Test-BunMinVersion([string]$RawVersion, [version]$MinVersion) {
+  if (-not $RawVersion) { return $false }
+  if ($RawVersion -match '([0-9]+\.[0-9]+\.[0-9]+)') {
+    try {
+      return ([version]$Matches[1]) -ge $MinVersion
+    } catch {
+      return $false
+    }
+  }
+  return $false
+}
+
+Show-DetectedPlatform
+
+$MinBunVersion = [version]"1.2.22"
+$AutoInstallBun = -not $NoAutoBun
+if ($env:AGY_TERN_AUTO_INSTALL_BUN -eq "0" -or $env:AGY_TERN_INSTALL_BUN -eq "0") {
+  $AutoInstallBun = $false
+} elseif ($env:AGY_TERN_INSTALL_BUN -eq "1" -and -not $NoAutoBun) {
+  $AutoInstallBun = $true
+}
+
+$defaultBunExe = Join-Path $HOME ".bun\bin\bun.exe"
+if (-not (Get-Command bun -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $defaultBunExe)) {
+  $env:Path = "$(Split-Path -Parent $defaultBunExe);$env:Path"
+}
+
+$currentBunVer = ""
+$needsBunInstall = $true
+if (Get-Command bun -ErrorAction SilentlyContinue) {
+  $currentBunVer = (& bun --version 2>$null | Select-Object -First 1)
+  if ($currentBunVer) { $currentBunVer = $currentBunVer.Trim() }
+  if (Test-BunMinVersion $currentBunVer $MinBunVersion) {
+    $needsBunInstall = $false
+  }
+}
+
+if ($needsBunInstall) {
+  if ($AutoInstallBun) {
+    if ($currentBunVer) {
+      Write-Host "Bun $currentBunVer is older than $MinBunVersion; upgrading Bun automatically..."
+    } else {
+      Write-Host "Bun (>= $MinBunVersion) not found; installing Bun automatically..."
+    }
     powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://bun.sh/install.ps1 | iex"
+    if ($LASTEXITCODE -ne 0) {
+      throw "Automatic Bun installation failed with exit code $LASTEXITCODE."
+    }
     Refresh-SessionPath
     if (Test-Path -LiteralPath $defaultBunExe) {
       $env:Path = "$(Split-Path -Parent $defaultBunExe);$env:Path"
     }
   } else {
-    Write-Error "Bun is required. Install Bun first: powershell -c `"irm https://bun.sh/install.ps1 | iex`""
+    if ($currentBunVer) {
+      Write-Error "Bun $currentBunVer is older than required $MinBunVersion. Upgrade Bun: powershell -c `"irm https://bun.sh/install.ps1 | iex`""
+    } else {
+      Write-Error "Bun (>= $MinBunVersion) is required. Install Bun first: powershell -c `"irm https://bun.sh/install.ps1 | iex`""
+    }
     exit 1
   }
 }
 
 if (-not (Get-Command bun -ErrorAction SilentlyContinue)) {
-  Write-Error "Bun installation succeeded or was expected, but 'bun' is still not on PATH."
+  Write-Error "Bun installation completed, but 'bun' is still not on PATH."
   exit 1
 }
+$verifiedBunVer = (& bun --version 2>$null | Select-Object -First 1)
+if ($verifiedBunVer) { $verifiedBunVer = $verifiedBunVer.Trim() }
+if (-not (Test-BunMinVersion $verifiedBunVer $MinBunVersion)) {
+  Write-Error "Bun $verifiedBunVer is still below required $MinBunVersion."
+  exit 1
+}
+Write-Host "Using Bun $verifiedBunVer"
 
 function Write-LauncherShim([string]$TargetCli) {
   New-Item -ItemType Directory -Path $BinDir -Force | Out-Null

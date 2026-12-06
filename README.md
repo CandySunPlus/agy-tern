@@ -21,6 +21,7 @@
   </p>
 
   <p>
+    <a href="https://agy-tern.oktaavsm.xyz">Website</a> ·
     <a href="#install">Install</a> ·
     <a href="#architecture">Architecture</a> ·
     <a href="#features">Features</a> ·
@@ -79,20 +80,20 @@ flowchart LR
 
 ## Install
 
-Install the latest SHA-256 verified GitHub Release directly without cloning the repository:
+Install the latest SHA-256 verified GitHub Release directly without cloning the repository. Both installers auto-detect OS/architecture and install [Bun](https://bun.sh/) (`>= 1.2.22`) automatically if missing:
 
-**macOS & Linux:**
+**macOS, Linux & WSL:**
 ```sh
-curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash
+curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash
 ```
 
 **Windows 11 (PowerShell, no WSL required):**
 ```powershell
-irm https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.ps1 | iex
+irm https://agy-tern.oktaavsm.xyz/install.ps1 | iex
 ```
 
 **Prerequisites:**
-- [Bun](https://bun.sh/) `>= 1.2.22` (set `AGY_TERN_INSTALL_BUN=1` to install Bun automatically in both installers)
+- [Bun](https://bun.sh/) `>= 1.2.22` (auto-installed if missing or outdated; pass `--no-auto-bun` / `-NoAutoBun` or set `AGY_TERN_AUTO_INSTALL_BUN=0` to skip)
 - Official Antigravity CLI (`agy`) with `agy acp` support
 - [Tern](https://docs.stencil.so/tern/protocol/index.md) terminal with Surface Protocol support (other terminals automatically delegate to `agy --sandbox`; Windows uses Tern's bundled ConPTY)
 
@@ -103,13 +104,20 @@ agy-tern
 ```
 
 <details>
-<summary>Alternative install, uninstall, bridge plugin, and troubleshooting</summary>
+<summary>Alternative install, raw GitHub URLs, uninstall, bridge plugin, and troubleshooting</summary>
 
 - **Install a specific release tag**:
   ```sh
-  curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash -s -- --version v3.1.2
+  curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash -s -- --version v3.1.2
   ```
   On Windows PowerShell: `.\scripts\install.ps1 -Version v3.1.2` (from a local checkout or downloaded script).
+- **Direct GitHub raw installer URLs**:
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash
+  ```
+  ```powershell
+  irm https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.ps1 | iex
+  ```
 - **Install from a local git clone**:
   ```sh
   git clone https://github.com/oktavsm/agy-tern.git
@@ -119,7 +127,7 @@ agy-tern
   On Windows PowerShell inside a clone: `.\scripts\install.ps1 [-ConfigureTern] [-Force]`
 - **Uninstall**:
   ```sh
-  curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash -s -- --uninstall
+  curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash -s -- --uninstall
   ```
   On Windows PowerShell: `.\scripts\install.ps1 -Uninstall`
 - **`agy-tern: command not found`**:

@@ -1,0 +1,126 @@
+:root {
+  color-scheme: light dark;
+
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --bg-canvas: #F7F6F2;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #EEEDE8;
+  --bg-code: #F0EFEA;
+
+  --text-primary: #14161A;
+  --text-secondary: #4B5260;
+  --text-muted: #525968;
+
+  --accent: #164BB8;
+  --accent-hover: #113D99;
+  --accent-on-solid: #FFFFFF;
+  --accent-soft: #E6EEFC;
+  --accent-soft-text: #164BB8;
+
+  --success: #166534;
+  --border-subtle: #DCDAD3;
+  --border-strong: #7C8392;
+  --focus-ring: #164BB8;
+  --backdrop-scrim: rgba(20, 22, 26, 0.72);
+  --shadow-frame: 0 12px 32px rgba(20, 22, 26, 0.08);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+
+  --text-xs: 0.75rem;
+  --text-cmd: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-display: clamp(2.5rem, 4.6vw, 3.5rem);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 9999px;
+
+  --border-focus: 2px;
+  --border-accent-tab: 2px;
+  --offset-focus: 2px;
+  --offset-skip-hidden: -120px;
+
+  --size-target: 44px;
+  --size-icon: 18px;
+  --size-lockup: 22px;
+  --size-diagram-stroke: 1.5px;
+
+  --measure-container: 1160px;
+  --measure-prose: 58ch;
+  --measure-heading: 18ch;
+  --measure-col-min: 620px;
+  --max-dialog-w: 1180px;
+  --max-dialog-h: 82vh;
+
+  --dur-none: 0ms;
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg-canvas: #0E1014;
+    --bg-surface: #15181F;
+    --bg-elevated: #1C2029;
+    --bg-code: #10131A;
+
+    --text-primary: #F0F2F5;
+    --text-secondary: #A6B0C2;
+    --text-muted: #95A0B5;
+
+    --accent: #6CA8FF;
+    --accent-hover: #89BAFF;
+    --accent-on-solid: #0B0E14;
+    --accent-soft: #162238;
+    --accent-soft-text: #89BAFF;
+
+    --success: #4ADE80;
+    --border-subtle: #252A36;
+    --border-strong: #5E687E;
+    --focus-ring: #6CA8FF;
+    --backdrop-scrim: rgba(7, 9, 12, 0.84);
+    --shadow-frame: 0 18px 44px rgba(0, 0, 0, 0.42);
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg-canvas: #0E1014;
+  --bg-surface: #15181F;
+  --bg-elevated: #1C2029;
+  --bg-code: #10131A;
+
+  --text-primary: #F0F2F5;
+  --text-secondary: #A6B0C2;
+  --text-muted: #95A0B5;
+
+  --accent: #6CA8FF;
+  --accent-hover: #89BAFF;
+  --accent-on-solid: #0B0E14;
+  --accent-soft: #162238;
+  --accent-soft-text: #89BAFF;
+
+  --success: #4ADE80;
+  --border-subtle: #252A36;
+  --border-strong: #5E687E;
+  --focus-ring: #6CA8FF;
+  --backdrop-scrim: rgba(7, 9, 12, 0.84);
+  --shadow-frame: 0 18px 44px rgba(0, 0, 0, 0.42);
+}
