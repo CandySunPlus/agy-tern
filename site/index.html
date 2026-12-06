@@ -6,14 +6,14 @@
     <title>agy-tern - Native Tern frontend for the Antigravity CLI</title>
     <meta
       name="description"
-      content="Native Tern terminal UI for the official Google Antigravity CLI (agy acp --sandbox) over ACP v1 on Linux, macOS, and native Windows 11."
+      content="Native Tern terminal frontend for the official Google Antigravity CLI (agy acp --sandbox) over ACP v1 on Linux, macOS, and native Windows 11."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://agy-tern.oktaavsm.xyz/" />
     <meta property="og:title" content="agy-tern - Native Tern frontend for the Antigravity CLI" />
     <meta
       property="og:description"
-      content="Install in one command with automatic OS detection and Bun setup across Linux, macOS, and Windows 11."
+      content="One-command install with automatic OS detection and Bun setup across Linux, macOS, and native Windows 11."
     />
     <meta property="og:image" content="https://agy-tern.oktaavsm.xyz/assets/preview-conversation.png" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -22,7 +22,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&display=swap"
     />
     <script>
       (function () {
@@ -39,6 +39,7 @@
   </head>
   <body id="top">
     <a class="skip-link" href="#main">Skip to main content</a>
+    <canvas id="ambient-canvas" class="ambient-canvas" aria-hidden="true"></canvas>
 
     <header class="site-header">
       <div class="container header-inner">
@@ -61,21 +62,21 @@
           <span class="brand-name">agy-tern</span>
         </a>
 
-        <div class="header-controls">
-          <nav class="main-nav" aria-label="Primary navigation">
-            <a class="nav-link" href="#install">Install</a>
-            <a class="nav-link" href="#architecture">Architecture</a>
-            <a class="nav-link" href="#capabilities">Capabilities</a>
-            <a class="nav-link" href="#platforms">Platforms</a>
-            <a
-              class="nav-link"
-              href="https://github.com/oktavsm/agy-tern"
-              target="_blank"
-              rel="noopener noreferrer"
-              >GitHub</a
-            >
-          </nav>
+        <nav class="main-nav" aria-label="Primary navigation">
+          <a class="nav-link" href="#surface">Surface</a>
+          <a class="nav-link" href="#boundary">Boundary</a>
+          <a class="nav-link" href="#capabilities">Capabilities</a>
+          <a class="nav-link" href="#platforms">Platforms</a>
+          <a
+            class="nav-link"
+            href="https://github.com/oktavsm/agy-tern"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >
+        </nav>
 
+        <div class="header-actions">
           <button
             type="button"
             class="theme-toggle"
@@ -117,206 +118,320 @@
             </svg>
             <span class="theme-label" id="theme-label">Theme</span>
           </button>
+
+          <a class="nav-cta" href="#install">Install</a>
         </div>
       </div>
     </header>
 
+    <nav class="chapter-rail" aria-label="Section progress">
+      <a class="chapter-link" href="#install" data-rail="install" aria-current="location">
+        <span class="rail-num">01</span>
+        <span class="rail-name">Install</span>
+      </a>
+      <a class="chapter-link" href="#surface" data-rail="surface">
+        <span class="rail-num">02</span>
+        <span class="rail-name">Surface</span>
+      </a>
+      <a class="chapter-link" href="#boundary" data-rail="boundary">
+        <span class="rail-num">03</span>
+        <span class="rail-name">Boundary</span>
+      </a>
+      <a class="chapter-link" href="#capabilities" data-rail="capabilities">
+        <span class="rail-num">04</span>
+        <span class="rail-name">Features</span>
+      </a>
+      <a class="chapter-link" href="#platforms" data-rail="platforms">
+        <span class="rail-num">05</span>
+        <span class="rail-name">Platforms</span>
+      </a>
+    </nav>
+
     <main id="main">
-      <section class="section section-hero" id="install">
-        <div class="container hero-grid">
-          <div class="hero-copy">
-            <p class="eyebrow">
-              <span>Tern Surface Protocol</span>
-              <span aria-hidden="true">/</span>
-              <span>ACP v1</span>
-              <span class="hero-badge" data-release-tag>v3.1.2</span>
-            </p>
+      <section class="hero-section" id="install" data-chapter="install">
+        <div class="container hero-inner">
+          <div class="hero-status-pill hero-stagger-1">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>ACP v1</span>
+            <span class="status-sep" aria-hidden="true">/</span>
+            <span data-release-tag>v3.1.2</span>
+            <span class="status-sep" aria-hidden="true">/</span>
+            <span>Linux · macOS · Windows 11</span>
+          </div>
 
-            <h1 class="hero-title">Antigravity CLI, native inside Tern.</h1>
+          <h1 class="hero-title hero-stagger-2">
+            <span class="hero-accent-line">Antigravity CLI,</span>
+            <br />
+            native inside Tern.
+          </h1>
 
-            <p class="hero-lead">
-              Connects Tern Desktop, Web, and Mobile directly to the official
-              <code class="inline-code">agy acp --sandbox</code> subprocess. Full command parity,
-              clickable subagent diffs, and explicit permission prompts without duplicating CLI
-              credentials or tooling.
-            </p>
+          <p class="hero-lead hero-stagger-3">
+            Connects Tern Desktop, Web, and Mobile directly to
+            <code class="inline-code">agy acp --sandbox</code> over stdio JSON-RPC. Zero token
+            duplication, native composer glide, and full slash-command parity.
+          </p>
 
-            <div class="installer" aria-labelledby="installer-heading">
-              <h2 class="sr-only" id="installer-heading">Install command selector</h2>
-              <div class="installer-head">
-                <div class="tablist" role="tablist" aria-label="Operating system installer">
-                  <button
-                    type="button"
-                    role="tab"
-                    class="tab-btn"
-                    id="tab-unix"
-                    aria-selected="true"
-                    aria-controls="panel-command"
-                    data-target="unix"
-                    tabindex="0"
-                  >
-                    macOS / Linux
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    class="tab-btn"
-                    id="tab-windows"
-                    aria-selected="false"
-                    aria-controls="panel-command"
-                    data-target="windows"
-                    tabindex="-1"
-                  >
-                    Windows 11
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    class="tab-btn"
-                    id="tab-update"
-                    aria-selected="false"
-                    aria-controls="panel-command"
-                    data-target="update"
-                    tabindex="-1"
-                  >
-                    Update
-                  </button>
-                </div>
+          <div class="installer-dock hero-stagger-4" aria-labelledby="installer-heading">
+            <h2 class="sr-only" id="installer-heading">Install command selector</h2>
 
-                <p class="detected-pill" data-detected-os>Detected: macOS / Linux</p>
-              </div>
-
-              <div
-                class="command-row"
-                id="panel-command"
-                role="tabpanel"
-                aria-labelledby="tab-unix"
-              >
-                <div class="command-scroll">
-                  <code class="command-code" id="install-command"
-                    >curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash</code
-                  >
-                </div>
-
+            <div class="installer-top">
+              <div class="tablist" role="tablist" aria-label="Operating system installer">
                 <button
                   type="button"
-                  class="copy-btn"
-                  id="copy-command"
-                  aria-label="Copy install command"
+                  role="tab"
+                  class="tab-btn"
+                  id="tab-unix"
+                  aria-selected="true"
+                  aria-controls="panel-command"
+                  data-target="unix"
+                  tabindex="0"
                 >
-                  <svg
-                    class="copy-icon"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
-                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
-                  </svg>
-                  <span id="copy-label">Copy</span>
+                  macOS / Linux
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="tab-btn"
+                  id="tab-windows"
+                  aria-selected="false"
+                  aria-controls="panel-command"
+                  data-target="windows"
+                  tabindex="-1"
+                >
+                  Windows 11
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="tab-btn"
+                  id="tab-update"
+                  aria-selected="false"
+                  aria-controls="panel-command"
+                  data-target="update"
+                  tabindex="-1"
+                >
+                  Update
                 </button>
               </div>
-              <span class="sr-only" id="copy-status" aria-live="polite"></span>
 
-              <ol class="installer-pipeline">
-                <li><span class="step-index">01</span> Auto-detects OS and CPU architecture</li>
-                <li><span class="step-index">02</span> Checks and installs Bun (&gt;= 1.2.22)</li>
-                <li><span class="step-index">03</span> Verifies SHA-256 release archive</li>
-                <li><span class="step-index">04</span> Links CLI and installs Tern bridge plugin</li>
-              </ol>
+              <span class="detected-badge" data-detected-os>Detected: macOS / Linux</span>
             </div>
 
-            <div class="hero-links">
-              <a
-                class="inline-action"
-                href="https://github.com/oktavsm/agy-tern"
-                target="_blank"
-                rel="noopener noreferrer"
-                >Source on GitHub</a
-              >
-              <a
-                class="inline-action"
-                href="https://github.com/oktavsm/agy-tern/releases"
-                target="_blank"
-                rel="noopener noreferrer"
-                >Releases</a
-              >
-              <a class="inline-action" href="install.sh">Inspect install.sh</a>
-              <a class="inline-action" href="install.ps1">Inspect install.ps1</a>
-            </div>
+            <div class="command-bar" id="panel-command" role="tabpanel" aria-labelledby="tab-unix">
+              <div class="command-scroll">
+                <code class="command-code" id="install-command"
+                  >curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash</code
+                >
+              </div>
 
-            <p class="disclaimer-note">
-              Independent MIT-licensed open-source frontend, not an official Google or Stencil
-              product. Requires official <code class="inline-code">agy</code> CLI with ACP support.
+              <button
+                type="button"
+                class="copy-btn"
+                id="copy-command"
+                aria-label="Copy install command"
+              >
+                <svg
+                  class="copy-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+                </svg>
+                <span id="copy-label">Copy</span>
+              </button>
+            </div>
+            <span class="sr-only" id="copy-status" aria-live="polite"></span>
+
+            <ul class="installer-notes" aria-label="Automated installation guarantees">
+              <li>Auto-detects OS &amp; arch</li>
+              <li>Auto-installs Bun &gt;= 1.2.22</li>
+              <li>SHA-256 verified release</li>
+              <li>Links CLI + Tern bridge</li>
+            </ul>
+          </div>
+
+          <div class="hero-cta-row hero-stagger-5">
+            <a class="pill-btn-primary" href="#surface">See it work</a>
+            <a
+              class="pill-btn-secondary"
+              href="https://github.com/oktavsm/agy-tern"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Source on GitHub</a
+            >
+            <a class="quiet-link" href="install.sh">install.sh</a>
+            <a class="quiet-link" href="install.ps1">install.ps1</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="section stage-section" id="surface" data-chapter="surface">
+        <div class="container">
+          <div class="section-center-head reveal">
+            <p class="scene-kicker">01 · NATIVE TERN SURFACE</p>
+            <h2 class="section-title">Drawn as native widgets, not trapped in cell grids.</h2>
+            <p class="section-lead">
+              Every reply, subagent tree, unified diff, and ACP schema modal renders through Tern
+              Surface Protocol across Desktop, Web, and Mobile.
             </p>
           </div>
 
-          <div class="showcase">
-            <figure class="showcase-frame">
+          <div class="stage-controls reveal" role="group" aria-label="Showcase mode">
+            <button type="button" class="stage-tab" data-shot="conversation" aria-pressed="true">
+              Conversation
+            </button>
+            <button type="button" class="stage-tab" data-shot="ready" aria-pressed="false">
+              Startup Dock
+            </button>
+            <button type="button" class="stage-tab" data-shot="followup" aria-pressed="false">
+              Follow-Up Modal
+            </button>
+            <button type="button" class="stage-tab" data-shot="demo" aria-pressed="false">
+              Interactive Dock Demo
+            </button>
+          </div>
+
+          <div class="stage-shell reveal">
+            <figure class="stage-media" id="stage-media">
               <button
                 type="button"
-                class="showcase-image-btn"
+                class="stage-img-trigger"
                 id="open-lightbox"
                 aria-label="Inspect full-size screenshot"
               >
                 <img
                   id="showcase-img"
-                  class="showcase-img"
+                  class="stage-img"
                   src="assets/preview-conversation.png"
                   alt="agy-tern conversation transcript with clickable tasks, inline diffs, and centered rounded composer"
                   width="2560"
                   height="1640"
                 />
               </button>
-              <figcaption class="showcase-meta">
-                <p class="showcase-caption" id="showcase-caption">
+              <figcaption class="stage-bar">
+                <p class="stage-caption" id="showcase-caption">
                   Live ACP conversation with clickable task tracking and inline diffs.
                 </p>
-                <button type="button" class="zoom-btn" id="open-lightbox-btn">
-                  Inspect full size
+                <button type="button" class="stage-zoom-btn" id="open-lightbox-btn">
+                  Expand screenshot
                 </button>
               </figcaption>
             </figure>
 
-            <div class="shot-switcher" role="group" aria-label="Surface screenshots">
-              <button
-                type="button"
-                class="shot-btn"
-                data-shot="conversation"
-                aria-pressed="true"
-              >
-                Conversation
-              </button>
-              <button type="button" class="shot-btn" data-shot="ready" aria-pressed="false">
-                Startup Dock
-              </button>
-              <button type="button" class="shot-btn" data-shot="followup" aria-pressed="false">
-                Follow-Up Modal
-              </button>
+            <div class="demo-stage" id="demo-stage" data-dock="center" hidden>
+              <div class="demo-topbar">
+                <div class="demo-session-meta">
+                  <span class="demo-chip">~/projects/agy-tern (main)</span>
+                  <span class="demo-chip">agy acp --sandbox</span>
+                </div>
+                <button type="button" class="demo-reset-btn" id="demo-reset">Reset dock</button>
+              </div>
+
+              <div class="demo-canvas">
+                <div class="demo-hero-placeholder" id="demo-hero-placeholder">
+                  <img
+                    class="demo-logo"
+                    src="assets/antigravity-logo.png"
+                    alt="Antigravity emblem"
+                    width="540"
+                    height="540"
+                  />
+                  <p class="demo-idle-title">Ready inside Tern</p>
+                  <p class="demo-idle-sub">
+                    Click a suggestion chip or send a prompt to preview the composer gliding to the
+                    floor.
+                  </p>
+                </div>
+
+                <div class="demo-stream" id="demo-stream" aria-live="polite"></div>
+
+                <form class="demo-composer" id="demo-form">
+                  <div class="demo-input-row">
+                    <input
+                      type="text"
+                      id="demo-input"
+                      class="demo-input"
+                      aria-label="Try a sample agy-tern prompt"
+                      placeholder="Message Antigravity, / for commands, @ for files..."
+                    />
+                    <button type="submit" class="demo-send-btn">Send</button>
+                  </div>
+                  <div class="demo-suggestions">
+                    <button
+                      type="button"
+                      class="demo-suggest-chip"
+                      data-prompt="/model orchestrator"
+                    >
+                      /model orchestrator
+                    </button>
+                    <button
+                      type="button"
+                      class="demo-suggest-chip"
+                      data-prompt="Inspect recent git diff"
+                    >
+                      Inspect recent git diff
+                    </button>
+                    <button
+                      type="button"
+                      class="demo-suggest-chip"
+                      data-prompt="Run focused tests"
+                    >
+                      Run focused tests
+                    </button>
+                  </div>
+                </form>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      <section class="section" id="architecture">
+      <div class="marquee-band" aria-hidden="true">
+        <div class="marquee-track">
+          <div class="marquee-group">
+            <span class="marquee-pill">ACP v1 stdio JSON-RPC</span>
+            <span class="marquee-pill">ConPTY OSC 877 Windows 11</span>
+            <span class="marquee-pill">Auto-Bun &gt;= 1.2.22</span>
+            <span class="marquee-pill">SHA-256 Verified Releases</span>
+            <span class="marquee-pill">Grouped Subagent Cards</span>
+            <span class="marquee-pill">Schema-Validated Forms</span>
+            <span class="marquee-pill">Clean Shell Return on Exit</span>
+            <span class="marquee-pill">Luau Tern Bridge Plugin</span>
+          </div>
+          <div class="marquee-group">
+            <span class="marquee-pill">ACP v1 stdio JSON-RPC</span>
+            <span class="marquee-pill">ConPTY OSC 877 Windows 11</span>
+            <span class="marquee-pill">Auto-Bun &gt;= 1.2.22</span>
+            <span class="marquee-pill">SHA-256 Verified Releases</span>
+            <span class="marquee-pill">Grouped Subagent Cards</span>
+            <span class="marquee-pill">Schema-Validated Forms</span>
+            <span class="marquee-pill">Clean Shell Return on Exit</span>
+            <span class="marquee-pill">Luau Tern Bridge Plugin</span>
+          </div>
+        </div>
+      </div>
+
+      <section class="section" id="boundary" data-chapter="boundary">
         <div class="container">
-          <div class="section-head">
-            <h2 class="section-title">Strict presentation boundary</h2>
-            <p class="section-intro">
-              <code class="inline-code">agy-tern</code> never stores credentials or executes tools
-              on its own. Prompts, approvals, and tool events stay inside the official
-              <code class="inline-code">agy</code> binary while Tern handles native layout.
+          <div class="section-center-head reveal">
+            <p class="scene-kicker">02 · TRUST BOUNDARY</p>
+            <h2 class="section-title">Strict presentation isolation.</h2>
+            <p class="section-lead">
+              Authentication, Google traffic, sandboxing, and tool execution stay inside the official
+              <code class="inline-code">agy</code> binary.
             </p>
           </div>
 
-          <div class="arch-card">
+          <div class="arch-stage reveal">
             <svg
               class="arch-diagram"
-              viewBox="0 0 920 210"
+              viewBox="0 0 920 220"
               role="img"
               aria-labelledby="arch-title arch-desc"
             >
@@ -340,120 +455,122 @@
                 </marker>
               </defs>
 
-              <rect class="diagram-box" x="16" y="24" width="200" height="76" rx="8"></rect>
-              <text class="diagram-title" x="32" y="54">Tern Terminal</text>
-              <text class="diagram-sub" x="32" y="76">Desktop, Web, and Mobile</text>
-
-              <line
-                class="diagram-line-accent"
-                x1="216"
-                y1="62"
-                x2="332"
-                y2="62"
-                marker-start="url(#arrow-end)"
-                marker-end="url(#arrow-end)"
-              ></line>
-              <text class="diagram-edge-label" x="274" y="42" text-anchor="middle">TSP</text>
-              <text class="diagram-edge-label" x="274" y="84" text-anchor="middle">
-                APC / OSC 877
-              </text>
-
-              <rect class="diagram-box-accent" x="334" y="24" width="212" height="76" rx="8"></rect>
-              <text class="diagram-title" x="352" y="54">agy-tern</text>
-              <text class="diagram-sub" x="352" y="76">Bun + TypeScript UI layer</text>
+              <rect class="diagram-box" x="16" y="24" width="208" height="82" rx="12"></rect>
+              <text class="diagram-title" x="34" y="56">Tern Terminal</text>
+              <text class="diagram-sub" x="34" y="80">Desktop, Web, Mobile</text>
 
               <line
                 class="diagram-line"
-                x1="546"
-                y1="62"
-                x2="664"
-                y2="62"
+                x1="224"
+                y1="65"
+                x2="340"
+                y2="65"
                 marker-start="url(#arrow-end)"
                 marker-end="url(#arrow-end)"
               ></line>
-              <text class="diagram-edge-label" x="605" y="42" text-anchor="middle">ACP v1</text>
-              <text class="diagram-edge-label" x="605" y="84" text-anchor="middle">
+              <line class="diagram-signal" x1="228" y1="65" x2="336" y2="65"></line>
+              <text class="diagram-edge-label" x="282" y="44" text-anchor="middle">TSP</text>
+              <text class="diagram-edge-label" x="282" y="89" text-anchor="middle">
+                APC / OSC 877
+              </text>
+
+              <rect class="diagram-box-accent" x="342" y="24" width="212" height="82" rx="12"></rect>
+              <text class="diagram-title" x="360" y="56">agy-tern</text>
+              <text class="diagram-sub" x="360" y="80">Bun + TypeScript UI</text>
+
+              <line
+                class="diagram-line"
+                x1="554"
+                y1="65"
+                x2="668"
+                y2="65"
+                marker-start="url(#arrow-end)"
+                marker-end="url(#arrow-end)"
+              ></line>
+              <line class="diagram-signal diagram-signal-delayed" x1="558" y1="65" x2="664" y2="65"></line>
+              <text class="diagram-edge-label" x="611" y="44" text-anchor="middle">ACP v1</text>
+              <text class="diagram-edge-label" x="611" y="89" text-anchor="middle">
                 stdio JSON-RPC
               </text>
 
-              <rect class="diagram-box" x="666" y="24" width="238" height="76" rx="8"></rect>
-              <text class="diagram-title" x="684" y="54">agy acp --sandbox</text>
-              <text class="diagram-sub" x="684" y="76">Auth, tools, Google APIs</text>
+              <rect class="diagram-box" x="670" y="24" width="234" height="82" rx="12"></rect>
+              <text class="diagram-title" x="688" y="56">agy acp --sandbox</text>
+              <text class="diagram-sub" x="688" y="80">Auth, tools, Google APIs</text>
 
-              <rect class="diagram-box" x="16" y="136" width="320" height="58" rx="8"></rect>
-              <text class="diagram-title" x="32" y="160">agy-tern-bridge (Luau)</text>
-              <text class="diagram-sub" x="32" y="179">
+              <rect class="diagram-box" x="16" y="142" width="326" height="60" rx="12"></rect>
+              <text class="diagram-title" x="34" y="167">agy-tern-bridge (Luau)</text>
+              <text class="diagram-sub" x="34" y="187">
                 Mission Control blocks, CLI lenses, Carly
               </text>
 
               <line
-                class="diagram-line"
-                x1="116"
-                y1="100"
-                x2="116"
-                y2="136"
-                stroke-dasharray="4 4"
+                class="diagram-line diagram-dash"
+                x1="120"
+                y1="106"
+                x2="120"
+                y2="142"
               ></line>
             </svg>
           </div>
 
-          <dl class="boundary-grid">
-            <div class="boundary-item">
+          <dl class="boundary-grid reveal">
+            <div class="boundary-card">
               <dt>Owned by agy-tern</dt>
               <dd>
                 Native TSP layout across desktop and phone viewports, keyboard navigation, centered
-                startup composer, clickable diffs, prompt templates, and Ctrl+C shell handoff.
+                dock glide, clickable diffs, prompt templates, and Ctrl+C shell handoff.
               </dd>
             </div>
-            <div class="boundary-item">
+            <div class="boundary-card">
               <dt>Kept inside official agy CLI</dt>
               <dd>
-                OAuth tokens, Google API calls, model routing, tool execution, allow/deny rules, and
-                server-issued approval IDs. Only implemented ACP capabilities are advertised.
+                OAuth credentials, model routing, tool execution, allow/deny rules, and server-issued
+                approval IDs. Only implemented ACP capabilities are advertised.
               </dd>
             </div>
           </dl>
         </div>
       </section>
 
-      <section class="section" id="capabilities">
+      <section class="section" id="capabilities" data-chapter="capabilities">
         <div class="container ledger-layout">
-          <div class="ledger-sticky">
-            <h2 class="section-title">Built for real terminal work</h2>
-            <p class="section-intro">
-              Every native control stays synchronized with ACP runtime state and returns cleanly to
-              your interactive shell on exit.
+          <div class="ledger-sticky reveal">
+            <p class="scene-kicker">03 · CAPABILITIES</p>
+            <h2 class="section-title">Designed to feel immediate from first keystroke.</h2>
+            <p class="section-lead">
+              Every UI state maps cleanly to live ACP events and hands back your interactive shell
+              the moment you leave.
             </p>
           </div>
 
           <ol class="ledger-list">
-            <li class="ledger-row">
+            <li class="ledger-row reveal">
               <span class="ledger-num">01</span>
               <div class="ledger-body">
-                <h3>Centered startup dock with smooth floor</h3>
+                <h3>Centered startup dock with spring glide</h3>
                 <p>
-                  Opens centered on idle desktop sessions with quick model, effort, mode, and quota
-                  controls, then glides into the bottom composer dock as soon as you type.
+                  Opens centered on empty desktop tabs alongside quick model, effort, mode, and
+                  quota controls, then settles cleanly into the bottom composer dock as you type.
                 </p>
               </div>
             </li>
-            <li class="ledger-row">
+            <li class="ledger-row reveal">
               <span class="ledger-num">02</span>
               <div class="ledger-body">
-                <h3>Subagent groups, inline diffs, and schema forms</h3>
+                <h3>Grouped subagents, inline diffs, and ACP forms</h3>
                 <p>
-                  Streams reasoning, grouped background subagent tasks, side-by-side or stacked file
-                  diffs, and interactive <code class="inline-code">elicitation/create</code> dialogs
-                  with explicit server-ID permissions.
+                  Streams reasoning, concurrent subagent status groups, inspectable code diffs, and
+                  schema-validated <code class="inline-code">elicitation/create</code> dialogs with
+                  server-provided approval IDs.
                 </p>
               </div>
             </li>
-            <li class="ledger-row">
+            <li class="ledger-row reveal">
               <span class="ledger-num">03</span>
               <div class="ledger-body">
                 <h3>Full official slash-command parity</h3>
                 <p>
-                  Supports <code class="inline-code">/model</code> (including orchestrator presets),
+                  Direct support for <code class="inline-code">/model</code> orchestrator presets,
                   <code class="inline-code">/effort</code>, <code class="inline-code">/mode</code>,
                   <code class="inline-code">/tasks</code>, <code class="inline-code">/changes</code>,
                   <code class="inline-code">/queue</code>, <code class="inline-code">/templates</code>,
@@ -462,25 +579,26 @@
                 </p>
               </div>
             </li>
-            <li class="ledger-row">
+            <li class="ledger-row reveal">
               <span class="ledger-num">04</span>
               <div class="ledger-body">
-                <h3>Return to terminal on Ctrl+C or Quit</h3>
+                <h3>Clean terminal return on Ctrl+C or Quit</h3>
                 <p>
-                  When launched directly by Tern without a parent shell, exiting hands the pane
-                  straight to <code class="inline-code">$SHELL</code> on POSIX or
+                  When Tern opens <code class="inline-code">agy-tern</code> directly via
+                  <code class="inline-code">agent_command</code>, exiting drops cleanly into
+                  <code class="inline-code">$SHELL</code> on POSIX or
                   <code class="inline-code">pwsh.exe</code> /
-                  <code class="inline-code">cmd.exe</code> on Windows instead of closing the tab.
+                  <code class="inline-code">cmd.exe</code> on Windows instead of closing the pane.
                 </p>
               </div>
             </li>
-            <li class="ledger-row">
+            <li class="ledger-row reveal">
               <span class="ledger-num">05</span>
               <div class="ledger-body">
-                <h3>Cross-platform self-updater and diagnostics</h3>
+                <h3>Cross-platform self-updater and doctor checks</h3>
                 <p>
                   Run <code class="inline-code">agy-tern update</code> on Linux, macOS, or native
-                  Windows to fetch SHA-256 verified release archives, inspect unsafe tar paths, and
+                  Windows 11 to fetch SHA-256 verified release archives, check path safety, and
                   refresh <code class="inline-code">agy-tern-bridge</code>.
                 </p>
               </div>
@@ -489,24 +607,25 @@
         </div>
       </section>
 
-      <section class="section" id="platforms">
+      <section class="section" id="platforms" data-chapter="platforms">
         <div class="container">
-          <div class="section-head">
-            <h2 class="section-title">One installer path across desktop operating systems</h2>
-            <p class="section-intro">
-              Windows runs natively through ConPTY without WSL. Linux and macOS install cleanly
-              into XDG user paths without requiring root access for agy-tern itself.
+          <div class="section-center-head reveal">
+            <p class="scene-kicker">04 · CROSS-PLATFORM</p>
+            <h2 class="section-title">Linux, macOS, and Windows 11 without WSL.</h2>
+            <p class="section-lead">
+              One installer convention per OS with automatic platform detection and automatic Bun
+              setup when missing.
             </p>
           </div>
 
-          <div class="table-wrap">
+          <div class="table-wrap reveal">
             <table class="platform-table">
               <thead>
                 <tr>
                   <th scope="col">Platform</th>
                   <th scope="col">Surface Transport</th>
-                  <th scope="col">Auto-Bun &amp; Dependencies</th>
-                  <th scope="col">Clipboard &amp; Shell Handoff</th>
+                  <th scope="col">Auto-Bun &amp; Launcher</th>
+                  <th scope="col">Clipboard &amp; Exit Handoff</th>
                 </tr>
               </thead>
               <tbody>
@@ -535,10 +654,10 @@
                   </td>
                 </tr>
                 <tr>
-                  <th scope="row">Windows 11 (Native, no WSL)</th>
+                  <th scope="row">Windows 11 (Native ConPTY)</th>
                   <td>ConPTY <code class="inline-code">OSC 877</code></td>
                   <td>
-                    Auto-checks/installs Bun &gt;= 1.2.22 and writes
+                    Auto-checks/installs Bun &gt;= 1.2.22 and creates
                     <code class="inline-code">%LOCALAPPDATA%\agy-tern\bin\agy-tern.cmd</code>
                   </td>
                   <td>
@@ -550,9 +669,9 @@
             </table>
           </div>
 
-          <details class="disclosure">
+          <details class="disclosure reveal">
             <summary>
-              <span>Advanced installer flags, manual Bun control, and GitHub raw fallbacks</span>
+              <span>Advanced installer flags, manual Bun control, and GitHub raw URLs</span>
               <svg
                 class="disclosure-chevron"
                 viewBox="0 0 24 24"
@@ -569,25 +688,21 @@
             <div class="disclosure-body">
               <ul class="disclosure-list">
                 <li>
-                  <strong>Opt out of automatic Bun installation:</strong> pass
+                  <strong>Opt out of automatic Bun setup:</strong> pass
                   <code class="inline-code">--no-auto-bun</code> on macOS/Linux or
                   <code class="inline-code">-NoAutoBun</code> on Windows (or export
                   <code class="inline-code">AGY_TERN_AUTO_INSTALL_BUN=0</code>).
                 </li>
                 <li>
-                  <strong>Register Antigravity directly in Tern settings:</strong> run
+                  <strong>Configure Tern automatically:</strong> run
                   <code class="inline-code">curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash -s -- --configure-tern</code>
-                  (creates a <code class="inline-code">.bak</code> backup first).
+                  (creates a <code class="inline-code">.bak</code> backup before editing
+                  <code class="inline-code">settings.json</code>).
                 </li>
                 <li>
                   <strong>Pin a specific release tag:</strong>
                   <code class="inline-code">--version v3.1.2</code> (POSIX) or
                   <code class="inline-code">.\scripts\install.ps1 -Version v3.1.2</code> (Windows).
-                </li>
-                <li>
-                  <strong>Uninstall cleanly:</strong>
-                  <code class="inline-code">curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash -s -- --uninstall</code>
-                  or <code class="inline-code">.\scripts\install.ps1 -Uninstall</code>.
                 </li>
                 <li>
                   <strong>GitHub raw URL fallbacks:</strong>
@@ -601,46 +716,32 @@
         </div>
       </section>
 
-      <section class="section" id="quickstart">
-        <div class="container quickstart-band">
-          <div>
-            <h2 class="section-title">First launch</h2>
-            <p class="section-intro">
-              Sign in once using the official Antigravity CLI (or run
-              <code class="inline-code">/account</code> inside the app), then start
-              <code class="inline-code">agy-tern</code> inside any project folder.
-            </p>
-            <div class="action-links">
-              <a
-                class="btn-primary"
-                href="https://github.com/oktavsm/agy-tern"
-                target="_blank"
-                rel="noopener noreferrer"
-                >View Repository</a
-              >
-              <a
-                class="btn-secondary"
-                href="https://github.com/oktavsm/agy-tern/blob/main/CHANGELOG.md"
-                target="_blank"
-                rel="noopener noreferrer"
-                >Changelog</a
-              >
-              <a
-                class="btn-secondary"
-                href="https://github.com/oktavsm/agy-tern/blob/main/SECURITY.md"
-                target="_blank"
-                rel="noopener noreferrer"
-                >Security Model</a
-              >
+      <section class="section slab-section">
+        <div class="container">
+          <div class="cta-slab reveal">
+            <div class="slab-copy">
+              <p class="slab-kicker">READY IN UNDER A MINUTE</p>
+              <h2 class="slab-title">Experience agy-tern inside Tern.</h2>
+              <p class="slab-lead">
+                Authenticate once with the official Antigravity CLI, verify your environment, and
+                launch in any workspace.
+              </p>
+              <div class="slab-actions">
+                <a class="slab-btn-primary" href="#install">Copy OS installer</a>
+                <a
+                  class="slab-btn-secondary"
+                  href="https://github.com/oktavsm/agy-tern/releases"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >Latest Release (<span data-release-tag>v3.1.2</span>)</a
+                >
+              </div>
             </div>
-            <p class="release-stats" id="github-meta">
-              Latest tag: <span data-release-tag>v3.1.2</span> · License: MIT
-            </p>
-          </div>
 
-          <pre class="terminal-steps"><code>agy acp --login
+            <pre class="slab-code"><code>agy acp --login
 agy-tern --doctor
-cd your-project && agy-tern</code></pre>
+cd your-project &amp;&amp; agy-tern</code></pre>
+          </div>
         </div>
       </section>
     </main>
@@ -654,18 +755,28 @@ cd your-project && agy-tern</code></pre>
           <a href="https://agy-tern.oktaavsm.xyz/install.sh">install.sh</a>
           <a href="https://agy-tern.oktaavsm.xyz/install.ps1">install.ps1</a>
           <a
+            href="https://github.com/oktavsm/agy-tern/blob/main/CHANGELOG.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Changelog</a
+          >
+          <a
+            href="https://github.com/oktavsm/agy-tern/blob/main/SECURITY.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Security</a
+          >
+          <a
             href="https://www.star-history.com/#oktavsm/agy-tern&Date"
             target="_blank"
             rel="noopener noreferrer"
             >Star History</a
           >
-          <a
-            href="https://github.com/oktavsm/agy-tern/issues"
-            target="_blank"
-            rel="noopener noreferrer"
-            >Issues</a
-          >
         </div>
+      </div>
+
+      <div class="wordmark-band" aria-hidden="true">
+        <p class="footer-wordmark">agy-tern</p>
       </div>
     </footer>
 
