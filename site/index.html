@@ -127,11 +127,12 @@
           <a class="nav-cta" href="#install" data-glass="btn-primary" data-spotlight data-kinetic="roll"><span>Install</span></a>
         </div>
       </div>
+      <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
     </header>
 
     <main id="main">
       <section class="hero-section" id="install">
-        <div class="container hero-inner">
+        <div class="container hero-inner" data-hero-stage>
           <h1 class="hero-title hero-enter" data-kinetic="wave">Antigravity CLI, drawn natively in Tern.</h1>
 
           <p class="hero-lead hero-enter">
@@ -242,70 +243,66 @@
         </div>
       </section>
 
-      <section class="section film-section" id="film">
-        <div class="container">
-          <div class="section-head reveal">
-            <h2 class="section-title" data-kinetic="wave">Forty-five seconds inside Tern.</h2>
-            <p class="section-lead">
-              Watch a narrated walkthrough covering native controls, inline syntax diffs, explicit
-              permission modals, and one-command setup.
-            </p>
-          </div>
-
-          <div class="surface-stage film-stage reveal" data-glass="card" data-spotlight>
-            <div class="stage-bezel">
-              <div class="film-meta">
-                <span class="stage-status-tag">Product Film</span>
-                <span class="film-meta-sep" aria-hidden="true">/</span>
-                <span class="stage-status-text">0:45 · 1080p · English VO</span>
-              </div>
-
-              <div class="film-bezel-actions">
+      <section class="section film-section" id="film" aria-labelledby="film-heading">
+        <h2 class="sr-only" id="film-heading">agy-tern walkthrough video</h2>
+        <div class="container film-container">
+          <div class="film-stage-wrap" id="film-stage-wrap">
+            <div class="film-stage" data-glass="card" data-spotlight>
+              <div class="film-viewport" id="film-viewport">
+                <video
+                  class="film-video"
+                  id="intro-video"
+                  autoplay
+                  muted
+                  loop
+                  playsinline
+                  preload="auto"
+                  poster="assets/intro-poster.png"
+                  width="1920"
+                  height="1080"
+                  aria-label="agy-tern product walkthrough video"
+                >
+                  <source src="assets/agy-tern-intro.mp4" type="video/mp4" />
+                  <track kind="captions" src="assets/agy-tern-intro.vtt" srclang="en" label="English" />
+                </video>
                 <button
                   type="button"
-                  class="stage-action-btn film-play-trigger"
-                  id="film-play-btn"
-                  data-glass="btn-primary"
-                  data-spotlight
-                  data-kinetic="roll"
+                  class="film-audio-toggle"
+                  id="film-audio-toggle"
+                  data-glass="btn"
+                  aria-label="Unmute video"
                   aria-pressed="false"
                 >
-                  <span>Play film</span>
+                  <svg
+                    class="audio-icon audio-icon-muted"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M11 5 6 9H2v6h4l5 4V5Z"></path>
+                    <line x1="22" x2="16" y1="9" y2="15"></line>
+                    <line x1="16" x2="22" y1="9" y2="15"></line>
+                  </svg>
+                  <svg
+                    class="audio-icon audio-icon-on"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M11 5 6 9H2v6h4l5 4V5Z"></path>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                  </svg>
                 </button>
-                <a
-                  class="stage-action-btn"
-                  href="assets/agy-tern-intro.mp4"
-                  download="agy-tern-intro.mp4"
-                  data-glass="btn"
-                  data-spotlight
-                  data-kinetic="roll"
-                >
-                  <span>Download MP4</span>
-                </a>
               </div>
-            </div>
-
-            <div class="film-viewport" id="film-viewport">
-              <video
-                class="film-video"
-                id="intro-video"
-                controls
-                playsinline
-                preload="metadata"
-                poster="assets/intro-poster.png"
-                width="1920"
-                height="1080"
-              >
-                <source src="assets/agy-tern-intro.mp4" type="video/mp4" />
-                <track kind="captions" src="assets/agy-tern-intro.vtt" srclang="en" label="English" />
-              </video>
-            </div>
-
-            <div class="stage-statusbar">
-              <span class="stage-status-text"
-                >Narrated product film built with Remotion in monochrome Liquid Glass.</span
-              >
-              <span class="stage-status-tag">1080p · English Captions</span>
             </div>
           </div>
         </div>
@@ -313,7 +310,7 @@
 
       <section class="section" id="surface">
         <div class="container">
-          <div class="section-head reveal">
+          <div class="section-head reveal" data-reveal="mask">
             <h2 class="section-title" data-kinetic="wave">Real native controls instead of text grids.</h2>
             <p class="section-lead">
               Inspect live Tern screenshots or try the interactive startup dock glide and ACP
@@ -321,7 +318,8 @@
             </p>
           </div>
 
-          <div class="surface-stage reveal" data-glass="card" data-spotlight>
+          <div class="scroll-rise-wrap" data-scroll-rise>
+            <div class="surface-stage scroll-rise-target" data-glass="card" data-spotlight>
             <div class="stage-bezel">
               <div class="stage-tabs" role="group" aria-label="Surface views">
                 <button type="button" class="stage-tab" data-shot="conversation" aria-pressed="true">
@@ -436,12 +434,13 @@
               </div>
             </div>
           </div>
+          </div>
         </div>
       </section>
 
       <section class="band-section" id="protocol">
         <div class="container">
-          <div class="band-head reveal">
+          <div class="band-head reveal" data-reveal="mask">
             <h2 class="band-title" data-kinetic="wave">Strict boundary between UI and execution.</h2>
             <p class="band-lead">
               Click any node in the pipeline to inspect its exact wire format, process boundary,
@@ -449,7 +448,7 @@
             </p>
           </div>
 
-          <div class="protocol-stage reveal" data-glass="card" data-spotlight>
+          <div class="protocol-stage reveal" data-reveal="pipeline" data-glass="card" data-spotlight>
             <div class="pipeline-track" role="tablist" aria-label="Architecture pipeline layers">
               <button
                 type="button"
@@ -553,14 +552,16 @@
 
       <section class="section" id="workbench">
         <div class="container workbench-grid">
-          <div class="workbench-nav reveal">
-            <h2 class="section-title" data-kinetic="wave">Built for keyboard-first sessions.</h2>
-            <p class="section-lead">
-              Inspect how core runtime behaviors map directly to Tern surfaces and official CLI
-              workflows.
-            </p>
+          <div class="workbench-nav">
+            <div class="workbench-head reveal" data-reveal="mask">
+              <h2 class="section-title" data-kinetic="wave">Built for keyboard-first sessions.</h2>
+              <p class="section-lead">
+                Inspect how core runtime behaviors map directly to Tern surfaces and official CLI
+                workflows.
+              </p>
+            </div>
 
-            <div class="wb-list" role="tablist" aria-label="Capability details">
+            <div class="wb-list reveal" data-reveal="stagger" role="tablist" aria-label="Capability details">
               <button
                 type="button"
                 role="tab"
@@ -629,7 +630,8 @@
             </div>
           </div>
 
-          <div class="workbench-panel reveal" id="wb-artifact" role="tabpanel" data-glass="card" data-spotlight>
+          <div class="scroll-rise-wrap" data-scroll-rise>
+            <div class="workbench-panel scroll-rise-target" id="wb-artifact" role="tabpanel" data-glass="card" data-spotlight>
             <div class="wb-panel-head">
               <span class="wb-panel-title" id="wb-title">Centered Startup Composer &amp; Keys</span>
               <span class="wb-status-badge" id="wb-badge">Interactive Motion</span>
@@ -664,12 +666,13 @@
               </div>
             </div>
           </div>
+          </div>
         </div>
       </section>
 
       <section class="section" id="platforms">
         <div class="container">
-          <div class="section-head reveal">
+          <div class="section-head reveal" data-reveal="mask">
             <h2 class="section-title" data-kinetic="wave">One installer across Linux, macOS, and Windows 11.</h2>
             <p class="section-lead">
               Select a target OS to inspect transport mechanics, automatic Bun setup, and clipboard
@@ -677,7 +680,8 @@
             </p>
           </div>
 
-          <div class="os-console reveal" data-glass="card" data-spotlight>
+          <div class="scroll-rise-wrap" data-scroll-rise>
+            <div class="os-console scroll-rise-target" data-glass="card" data-spotlight>
             <div class="os-blades" role="tablist" aria-label="Target operating system details">
               <button
                 type="button"
@@ -724,7 +728,7 @@
                 </button>
               </div>
 
-              <div class="os-stages">
+              <div class="os-stages reveal" data-reveal="stagger">
                 <div class="os-stage-cell">
                   <span class="os-stage-k">Surface Transport</span>
                   <span class="os-stage-v" id="os-transport">Tern APC Sequence</span>
@@ -792,12 +796,13 @@
               </details>
             </div>
           </div>
+          </div>
         </div>
       </section>
 
       <section class="section runway-section">
-        <div class="container runway-grid reveal">
-          <div class="runway-copy">
+        <div class="container runway-grid">
+          <div class="runway-copy reveal" data-reveal="mask">
             <h2 class="section-title" data-kinetic="wave">Start inside any project folder.</h2>
             <p class="section-lead">
               Sign in once using the official Antigravity CLI or inside
@@ -817,7 +822,7 @@
             </div>
           </div>
 
-          <pre class="runway-code" data-spotlight><code><span class="code-prompt">$</span> agy acp --login
+          <pre class="runway-code reveal" data-reveal="rise" data-spotlight><code><span class="code-prompt">$</span> agy acp --login
 <span class="code-prompt">$</span> agy-tern --doctor
 <span class="code-prompt">$</span> cd your-project &amp;&amp; agy-tern</code></pre>
         </div>
@@ -856,7 +861,7 @@
         </div>
       </div>
 
-      <div class="wordmark-band" aria-hidden="true">
+      <div class="wordmark-band" data-scroll-wordmark aria-hidden="true">
         <p class="footer-wordmark" data-kinetic="wave">agy-tern</p>
       </div>
     </footer>

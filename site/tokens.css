@@ -139,6 +139,12 @@
     0 1px 1px rgba(255, 255, 255, 0.26) inset,
     0 4px 12px -4px rgba(0, 0, 0, 0.72);
 
+  --lg-overlay-btn-bg: radial-gradient(120% 100% at 50% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(10, 10, 10, 0.62) 72%, rgba(255, 255, 255, 0.08) 100%);
+  --lg-overlay-btn-hover: radial-gradient(120% 100% at 50% 0%, rgba(255, 255, 255, 0.24) 0%, rgba(16, 16, 16, 0.78) 72%, rgba(255, 255, 255, 0.12) 100%);
+  --lg-overlay-btn-border: rgba(255, 255, 255, 0.22);
+  --lg-overlay-btn-text: #F5F5F5;
+  --scroll-progress-bg: linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.72) 100%);
+
   --cursor-aura: rgba(255, 255, 255, 0.06);
   --spotlight-color: rgba(255, 255, 255, 0.04);
   --spotlight-btn-color: rgba(255, 255, 255, 0.07);
@@ -207,6 +213,32 @@
   --rot-theme-hover: 20deg;
   --rot-wordmark-hover: -2deg;
   --perspective-brand: 280px;
+  --perspective-stage: 1400px;
+
+  /* Scroll Choreography & Optical Video Stage Tokens */
+  --measure-cinema: 1280px;
+  --size-progress-h: 2px;
+  --offset-hero-out-y: -28px;
+  --offset-film-y: 44px;
+  --offset-film-y-mobile: 24px;
+  --offset-film-exit-y: 18px;
+  --rot-film-x: 4deg;
+  --radius-film-end: 20px;
+  --radius-film-delta: 12px;
+  --radius-film-delta-mobile: 6px;
+  --offset-stage-y: 28px;
+  --offset-mask-y: 24px;
+  --offset-slide-x: -16px;
+  --offset-swap-y: 6px;
+  --offset-wordmark-y: 28px;
+  --scale-film-delta-mobile: 0.08;
+  --scale-film-delta-desktop: 0.16;
+  --scale-film-exit-delta: 0.035;
+  --scale-film-video-delta: 0.06;
+  --scale-rise-delta: 0.04;
+  --scale-hero-out-delta: 0.03;
+  --scale-wordmark-delta: 0.04;
+  --scale-pipe-enter: 0.97;
 
   --size-target: 44px;
   --size-icon: 18px;
@@ -227,13 +259,20 @@
   --dur-none: 0ms;
   --dur-stagger: 14ms;
   --dur-stagger-spin: 22ms;
+  --dur-stagger-hero: 65ms;
+  --dur-stagger-item: 55ms;
+  --dur-stagger-pipe: 85ms;
   --dur-fast: 160ms;
+  --dur-swap: 220ms;
   --dur-base: 260ms;
   --dur-slow: 420ms;
+  --dur-wire: 440ms;
   --dur-glide: 560ms;
   --dur-reveal: 640ms;
+  --dur-mask: 700ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.2, 0.85, 0.25, 1);
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
 
   --particle-1: #FFFFFF;
   --particle-2: #C8C8C8;
@@ -356,6 +395,8 @@
     0 1.5px 0 rgba(255, 255, 255, 1) inset,
     0 4px 12px -4px rgba(0, 0, 0, 0.16);
 
+  --scroll-progress-bg: linear-gradient(90deg, rgba(18, 18, 18, 0.18) 0%, rgba(18, 18, 18, 0.75) 100%);
+
   --cursor-aura: rgba(0, 0, 0, 0.055);
   --spotlight-color: rgba(255, 255, 255, 0.22);
   --spotlight-btn-color: rgba(255, 255, 255, 0.16);
@@ -395,6 +436,8 @@
     --lg-btn-emerald-hover: linear-gradient(#333333, #333333);
     --lg-pill-active: linear-gradient(var(--bg-elevated), var(--bg-elevated));
     --lg-border: var(--border-strong);
+    --lg-overlay-btn-bg: linear-gradient(#0A0A0A, #0A0A0A);
+    --lg-overlay-btn-hover: linear-gradient(#1F1F1F, #1F1F1F);
   }
 
   :root[data-theme="light"] {
@@ -415,5 +458,7 @@
     --lg-btn-emerald-hover: linear-gradient(var(--primary-hover), var(--primary-hover));
     --lg-pill-active: linear-gradient(var(--bg-surface), var(--bg-surface));
     --lg-border: var(--border-strong);
+    --lg-overlay-btn-bg: linear-gradient(#0A0A0A, #0A0A0A);
+    --lg-overlay-btn-hover: linear-gradient(#1F1F1F, #1F1F1F);
   }
 }

@@ -823,6 +823,16 @@
   const protoBoundary = document.getElementById("proto-boundary");
   const protoPayload = document.getElementById("proto-payload");
 
+  const protocolReadout = document.getElementById("protocol-readout");
+  const osDetailPanel = document.getElementById("os-detail-panel");
+
+  function triggerSwap(el) {
+    if (!el || reducedMotionQuery.matches) return;
+    el.classList.remove("panel-swap");
+    void el.offsetWidth;
+    el.classList.add("panel-swap");
+  }
+
   function selectProtocolNode(key) {
     const info = PROTOCOL_DATA[key];
     if (!info) return;
@@ -843,6 +853,7 @@
       code.textContent = info.payload;
       protoPayload.appendChild(code);
     }
+    triggerSwap(protocolReadout);
   }
 
   for (const node of pipeNodes) {
@@ -986,6 +997,7 @@
     wrap.appendChild(list);
 
     wbBody.appendChild(wrap);
+    triggerSwap(wbBody);
   }
 
   for (const btn of wbTriggers) {
@@ -1006,7 +1018,7 @@
   let activeOsKey = "linux";
   let osCopyTimer = null;
 
-  function selectOsDetail(key) {
+  function selectOsDetail(key, shouldAnimate) {
     const profile = OS_PROFILES[key];
     if (!profile) return;
     activeOsKey = key;
@@ -1019,13 +1031,14 @@
     if (osClip) osClip.textContent = profile.clip;
     if (osExit) osExit.textContent = profile.exit;
     if (osCopyLabel) osCopyLabel.textContent = "Copy command";
+    if (shouldAnimate) triggerSwap(osDetailPanel);
   }
 
-  selectOsDetail(detected.detail);
+  selectOsDetail(detected.detail, false);
 
   for (const blade of osBlades) {
     blade.addEventListener("click", function () {
-      selectOsDetail(blade.dataset.osDetail);
+      selectOsDetail(blade.dataset.osDetail, true);
     });
   }
 
@@ -1042,60 +1055,204 @@
     });
   }
 
-  // 8. Scroll Reveal Choreography
+  // 8. Unified Scroll Choreography & Section Reveals
+  const scrollProgressEl = document.getElementById("scroll-progress");
+  const heroStageEl = document.querySelector("[data-hero-stage]");
+  const filmStageWrap = document.getElementById("film-stage-wrap");
+  const riseWraps = Array.from(document.querySelectorAll("[data-scroll-rise]"));
+  const wordmarkWrap = document.querySelector("[data-scroll-wordmark]");
   const reveals = Array.from(document.querySelectorAll(".reveal"));
-  if ("IntersectionObserver" in window && !reducedMotionQuery.matches) {
-    const observer = new IntersectionObserver(
-      function (entries) {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("is-visible");
-            observer.unobserve(entry.target);
-          }
-        }
-      },
-      { threshold: 0.12, rootMargin: "0px 0px -5% 0px" }
-    );
-    for (const el of reveals) {
-      observer.observe(el);
+  let scrollRafId = 0;
+
+  function clamp01(val) {
+    if (val <= 0) return 0;
+    if (val >= 1) return 1;
+    return val;
+  }
+
+  function easeOutCubic(t) {
+    const inv = 1 - t;
+    return 1 - inv * inv * inv;
+  }
+
+  function snapRestingScrollVars() {
+    if (scrollProgressEl) scrollProgressEl.style.setProperty("--page-progress", "0");
+    if (heroStageEl) heroStageEl.style.setProperty("--hero-out", "0");
+    if (filmStageWrap) {
+      filmStageWrap.style.setProperty("--film-enter", "1");
+      filmStageWrap.style.setProperty("--film-exit", "0");
     }
-  } else {
+    for (const el of riseWraps) {
+      el.style.setProperty("--rise-p", "1");
+    }
+    if (wordmarkWrap) wordmarkWrap.style.setProperty("--wordmark-p", "1");
+  }
+
+  function updateScrollChoreography() {
+    scrollRafId = 0;
+    if (reducedMotionQuery.matches) {
+      snapRestingScrollVars();
+      return;
+    }
+
+    const vh = window.innerHeight || document.documentElement.clientHeight || 1;
+    const docEl = document.documentElement;
+    const maxScroll = Math.max(1, docEl.scrollHeight - vh);
+    const pageProgress = clamp01((window.scrollY || window.pageYOffset || 0) / maxScroll);
+    if (scrollProgressEl) {
+      scrollProgressEl.style.setProperty("--page-progress", pageProgress.toFixed(4));
+    }
+
+    if (heroStageEl) {
+      const heroRect = heroStageEl.getBoundingClientRect();
+      const heroOut = clamp01(-heroRect.top / Math.max(1, heroRect.height * 0.72));
+      heroStageEl.style.setProperty("--hero-out", heroOut.toFixed(4));
+    }
+
+    if (filmStageWrap) {
+      const filmRect = filmStageWrap.getBoundingClientRect();
+      const rawEnter = clamp01((vh * 0.96 - filmRect.top) / Math.max(1, vh * 0.74));
+      const filmEnter = easeOutCubic(rawEnter);
+      const rawExit = clamp01((vh * 0.36 - filmRect.bottom) / Math.max(1, vh * 0.50));
+      const filmExit = rawExit * rawExit;
+      filmStageWrap.style.setProperty("--film-enter", filmEnter.toFixed(4));
+      filmStageWrap.style.setProperty("--film-exit", filmExit.toFixed(4));
+    }
+
+    for (const wrap of riseWraps) {
+      const rect = wrap.getBoundingClientRect();
+      const rawRise = clamp01((vh * 0.96 - rect.top) / Math.max(1, vh * 0.56));
+      wrap.style.setProperty("--rise-p", easeOutCubic(rawRise).toFixed(4));
+    }
+
+    if (wordmarkWrap) {
+      const wmRect = wordmarkWrap.getBoundingClientRect();
+      const rawWm = clamp01((vh - wmRect.top) / Math.max(1, vh * 0.45));
+      wordmarkWrap.style.setProperty("--wordmark-p", easeOutCubic(rawWm).toFixed(4));
+    }
+  }
+
+  function scheduleScrollChoreography() {
+    if (reducedMotionQuery.matches) {
+      snapRestingScrollVars();
+      return;
+    }
+    if (!scrollRafId) {
+      scrollRafId = window.requestAnimationFrame(updateScrollChoreography);
+    }
+  }
+
+  updateScrollChoreography();
+  window.addEventListener("scroll", scheduleScrollChoreography, { passive: true });
+  window.addEventListener("resize", scheduleScrollChoreography, { passive: true });
+
+  function showAllReveals() {
     for (const el of reveals) {
       el.classList.add("is-visible");
     }
   }
 
-  // 9. Product Film Controls
-  const introVideo = document.getElementById("intro-video");
-  const filmPlayBtn = document.getElementById("film-play-btn");
+  if ("IntersectionObserver" in window && !reducedMotionQuery.matches) {
+    const revealObserver = new IntersectionObserver(
+      function (entries) {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            revealObserver.unobserve(entry.target);
+          }
+        }
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -6% 0px" }
+    );
+    for (const el of reveals) {
+      revealObserver.observe(el);
+    }
+  } else {
+    showAllReveals();
+  }
 
-  function syncFilmButton() {
-    if (!introVideo || !filmPlayBtn) return;
-    const isPlaying = !introVideo.paused && !introVideo.ended;
-    filmPlayBtn.setAttribute("aria-pressed", isPlaying ? "true" : "false");
-    const nextLabel = isPlaying ? "Pause film" : "Play film";
-    filmPlayBtn.setAttribute("aria-label", nextLabel);
-    const span = filmPlayBtn.querySelector(":scope > span");
-    if (span) {
-      span.textContent = nextLabel;
-      hydrateKineticRoll(filmPlayBtn);
+  // 9. Pure Autoplay Video & Sound Toggle
+  const introVideo = document.getElementById("intro-video");
+  const filmViewport = document.getElementById("film-viewport");
+  const filmAudioToggle = document.getElementById("film-audio-toggle");
+  let filmInView = false;
+
+  function syncAudioButton() {
+    if (!introVideo || !filmAudioToggle) return;
+    const soundOn = !introVideo.muted;
+    filmAudioToggle.setAttribute("aria-pressed", soundOn ? "true" : "false");
+    filmAudioToggle.setAttribute("aria-label", soundOn ? "Mute video" : "Unmute video");
+  }
+
+  function safePlayVideo() {
+    if (!introVideo || reducedMotionQuery.matches || document.hidden) return;
+    const playPromise = introVideo.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(function () {});
     }
   }
 
-  if (introVideo && filmPlayBtn) {
-    filmPlayBtn.addEventListener("click", function () {
-      if (introVideo.paused || introVideo.ended) {
-        const playPromise = introVideo.play();
-        if (playPromise && typeof playPromise.catch === "function") {
-          playPromise.catch(function () {});
-        }
-      } else {
-        introVideo.pause();
-      }
+  function applyVideoMotionPreference() {
+    if (!introVideo) return;
+    if (reducedMotionQuery.matches) {
+      introVideo.pause();
+      introVideo.controls = true;
+      if (filmAudioToggle) filmAudioToggle.hidden = true;
+      showAllReveals();
+      snapRestingScrollVars();
+      return;
+    }
+    introVideo.controls = false;
+    introVideo.loop = true;
+    introVideo.playsInline = true;
+    if (filmAudioToggle) filmAudioToggle.hidden = false;
+    syncAudioButton();
+    if (filmInView && !document.hidden) safePlayVideo();
+    scheduleScrollChoreography();
+  }
+
+  if (introVideo) {
+    introVideo.muted = true;
+    introVideo.defaultMuted = true;
+    introVideo.loop = true;
+    introVideo.playsInline = true;
+    applyVideoMotionPreference();
+
+    if ("IntersectionObserver" in window && filmViewport) {
+      const filmObserver = new IntersectionObserver(
+        function (entries) {
+          for (const entry of entries) {
+            const visible = entry.isIntersecting && (entry.intersectionRatio >= 0.18 || entry.boundingClientRect.height > (window.innerHeight || 0));
+            filmInView = visible;
+            if (visible) safePlayVideo();
+            else introVideo.pause();
+          }
+        },
+        { threshold: [0, 0.18, 0.5] }
+      );
+      filmObserver.observe(filmViewport);
+    } else {
+      filmInView = true;
+      safePlayVideo();
+    }
+
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) introVideo.pause();
+      else if (filmInView) safePlayVideo();
     });
-    introVideo.addEventListener("play", syncFilmButton);
-    introVideo.addEventListener("pause", syncFilmButton);
-    introVideo.addEventListener("ended", syncFilmButton);
+
+    if (filmAudioToggle) {
+      filmAudioToggle.addEventListener("click", function () {
+        introVideo.muted = !introVideo.muted;
+        if (introVideo.paused) safePlayVideo();
+        syncAudioButton();
+      });
+      introVideo.addEventListener("volumechange", syncAudioButton);
+    }
+  }
+
+  if (typeof reducedMotionQuery.addEventListener === "function") {
+    reducedMotionQuery.addEventListener("change", applyVideoMotionPreference);
   }
 
   // 10. Non-blocking GitHub release version hydration
