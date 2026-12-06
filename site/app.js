@@ -237,37 +237,30 @@
 
   syncThemeButton();
 
-  // 3. Antigravity Magnetic Particle Field + Specular Pointer & Title Sheen Tracking
+  // 3. Antigravity Magnetic Particle Field + Specular Glass Spotlight & Kinetic Letters
   const canvas = document.getElementById("ambient-canvas");
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const finePointerQuery = window.matchMedia("(hover: hover) and (pointer: fine)");
   const spotlightEls = Array.from(document.querySelectorAll("[data-spotlight]"));
-  const titleSheenEls = Array.from(document.querySelectorAll("[data-title-sheen]"));
-  const magneticEls = Array.from(document.querySelectorAll("[data-magnetic]"));
   let spotlightRaf = 0;
   let pendingPointerX = 0;
   let pendingPointerY = 0;
 
-  function applyPointerVars(els, varX, varY, pad) {
-    for (const el of els) {
-      const rect = el.getBoundingClientRect();
-      if (
-        pendingPointerX >= rect.left - pad &&
-        pendingPointerX <= rect.right + pad &&
-        pendingPointerY >= rect.top - pad &&
-        pendingPointerY <= rect.bottom + pad
-      ) {
-        el.style.setProperty(varX, `${Math.round(pendingPointerX - rect.left)}px`);
-        el.style.setProperty(varY, `${Math.round(pendingPointerY - rect.top)}px`);
-      }
-    }
-  }
-
   function flushSpotlights() {
     spotlightRaf = 0;
     if (!finePointerQuery.matches || reducedMotionQuery.matches) return;
-    applyPointerVars(spotlightEls, "--mx", "--my", 120);
-    applyPointerVars(titleSheenEls, "--tx", "--ty", 80);
+    for (const el of spotlightEls) {
+      const rect = el.getBoundingClientRect();
+      if (
+        pendingPointerX >= rect.left - 120 &&
+        pendingPointerX <= rect.right + 120 &&
+        pendingPointerY >= rect.top - 120 &&
+        pendingPointerY <= rect.bottom + 120
+      ) {
+        el.style.setProperty("--mx", `${Math.round(pendingPointerX - rect.left)}px`);
+        el.style.setProperty("--my", `${Math.round(pendingPointerY - rect.top)}px`);
+      }
+    }
   }
 
   function updateSpotlights(clientX, clientY) {
@@ -279,31 +272,145 @@
     }
   }
 
-  function clearMagnetic(el) {
-    el.style.removeProperty("--mag-x");
-    el.style.removeProperty("--mag-y");
+  function hydrateKineticWave(el) {
+    if (!el || !finePointerQuery.matches || reducedMotionQuery.matches) return;
+    const text = (el.dataset.rawText || el.textContent || "").trim();
+    if (!text) return;
+    el.dataset.rawText = text;
+    if (!el.closest("[aria-hidden='true']")) {
+      el.setAttribute("aria-label", text);
+    }
+
+    const wrap = document.createElement("span");
+    wrap.className = "k-wrap";
+    wrap.setAttribute("aria-hidden", "true");
+
+    const chars = [];
+    const tokens = text.split(/(\s+)/);
+    for (const part of tokens) {
+      if (!part) continue;
+      if (/^\s+$/.test(part)) {
+        wrap.appendChild(document.createTextNode(" "));
+        continue;
+      }
+      const wordSpan = document.createElement("span");
+      wordSpan.className = "k-word";
+      for (const ch of Array.from(part)) {
+        const chSpan = document.createElement("span");
+        chSpan.className = "k-char";
+        chSpan.textContent = ch;
+        chSpan.dataset.kIdx = String(chars.length);
+        chars.push(chSpan);
+        wordSpan.appendChild(chSpan);
+      }
+      wrap.appendChild(wordSpan);
+    }
+
+    el.textContent = "";
+    el.appendChild(wrap);
+
+    if (el.dataset.kineticBound === "true") return;
+    el.dataset.kineticBound = "true";
+
+    function clearWave() {
+      const list = el.querySelectorAll(".k-char");
+      for (const node of list) {
+        delete node.dataset.wave;
+      }
+    }
+
+    el.addEventListener("pointerover", function (ev) {
+      if (!finePointerQuery.matches || reducedMotionQuery.matches) return;
+      const target = ev.target && ev.target.closest ? ev.target.closest(".k-char") : null;
+      if (!target) return;
+      const idx = Number(target.dataset.kIdx);
+      if (!Number.isInteger(idx)) return;
+      const list = el.querySelectorAll(".k-char");
+      for (const node of list) {
+        const dist = Math.abs(Number(node.dataset.kIdx) - idx);
+        if (dist <= 2) {
+          node.dataset.wave = String(dist);
+        } else {
+          delete node.dataset.wave;
+        }
+      }
+    });
+    el.addEventListener("pointerleave", clearWave);
   }
 
-  for (const el of magneticEls) {
-    el.addEventListener(
-      "pointermove",
-      function (ev) {
-        if (!finePointerQuery.matches || reducedMotionQuery.matches) return;
-        const rect = el.getBoundingClientRect();
-        if (!rect.width || !rect.height) return;
-        const dx = Math.max(-1, Math.min(1, ((ev.clientX - rect.left) / rect.width - 0.5) * 2));
-        const dy = Math.max(-1, Math.min(1, ((ev.clientY - rect.top) / rect.height - 0.5) * 2));
-        el.style.setProperty("--mag-x", `${(dx * 4).toFixed(1)}px`);
-        el.style.setProperty("--mag-y", `${(dy * 3).toFixed(1)}px`);
-      },
-      { passive: true }
-    );
-    el.addEventListener("pointerleave", function () {
-      clearMagnetic(el);
+  function hydrateKineticRoll(el) {
+    if (!el || !finePointerQuery.matches || reducedMotionQuery.matches) return;
+    const target =
+      el.firstElementChild &&
+      el.children.length === 1 &&
+      el.firstElementChild.tagName === "SPAN"
+        ? el.firstElementChild
+        : el;
+    const text = (target.textContent || "").trim();
+    if (!text) return;
+    if (!el.getAttribute("aria-label")) {
+      el.setAttribute("aria-label", text);
+    }
+
+    const roll = document.createElement("span");
+    roll.className = "k-roll";
+    roll.setAttribute("aria-hidden", "true");
+
+    let ci = 0;
+    for (const ch of Array.from(text)) {
+      if (ch === " ") {
+        const sp = document.createElement("span");
+        sp.className = "k-space";
+        sp.textContent = "\u00A0";
+        roll.appendChild(sp);
+        continue;
+      }
+      const slot = document.createElement("span");
+      slot.className = "k-slot";
+      slot.style.setProperty("--ci", String(ci));
+      const top = document.createElement("span");
+      top.className = "k-top";
+      top.textContent = ch;
+      const bot = document.createElement("span");
+      bot.className = "k-bot";
+      bot.textContent = ch;
+      slot.appendChild(top);
+      slot.appendChild(bot);
+      roll.appendChild(slot);
+      ci += 1;
+    }
+
+    target.textContent = "";
+    target.appendChild(roll);
+  }
+
+  function hydrateKineticSpin(el) {
+    if (!el || !finePointerQuery.matches || reducedMotionQuery.matches) return;
+    const text = (el.textContent || "").trim();
+    if (!text) return;
+    el.setAttribute("aria-label", text);
+    const wrap = document.createElement("span");
+    wrap.className = "k-wrap";
+    wrap.setAttribute("aria-hidden", "true");
+    Array.from(text).forEach(function (ch, idx) {
+      const span = document.createElement("span");
+      span.className = "k-spin-char";
+      span.textContent = ch;
+      span.style.setProperty("--ci", String(idx));
+      wrap.appendChild(span);
     });
-    el.addEventListener("blur", function () {
-      clearMagnetic(el);
-    });
+    el.textContent = "";
+    el.appendChild(wrap);
+  }
+
+  for (const el of document.querySelectorAll('[data-kinetic="wave"]')) {
+    hydrateKineticWave(el);
+  }
+  for (const el of document.querySelectorAll('[data-kinetic="roll"]')) {
+    hydrateKineticRoll(el);
+  }
+  for (const el of document.querySelectorAll('[data-kinetic="spin"]')) {
+    hydrateKineticSpin(el);
   }
 
   window.addEventListener(
@@ -354,7 +461,7 @@
         ring: 0.28 + seeded(i, 2) * 0.62,
         omega: (seeded(i, 3) > 0.5 ? 1 : -1) * (0.00014 + seeded(i, 4) * 0.00024),
         len: 4 + seeded(i, 5) * 9,
-        alpha: 0.22 + seeded(i, 6) * 0.44,
+        alpha: 0.18 + seeded(i, 6) * 0.36,
         slot: i % 5,
         ox: 0,
         oy: 0,
@@ -391,11 +498,11 @@
       }
 
       if (pointerActive && animate && tokens.aura !== "transparent") {
-        const grad = ctx.createRadialGradient(smoothX, smoothY, 0, smoothX, smoothY, 360);
+        const grad = ctx.createRadialGradient(smoothX, smoothY, 0, smoothX, smoothY, 300);
         grad.addColorStop(0, tokens.aura);
         grad.addColorStop(1, "transparent");
         ctx.fillStyle = grad;
-        ctx.fillRect(smoothX - 360, smoothY - 360, 720, 720);
+        ctx.fillRect(smoothX - 300, smoothY - 300, 600, 600);
       }
 
       const cx = vw * 0.5 + (smoothX - vw * 0.5) * 0.035;
@@ -445,9 +552,9 @@
         const dx = Math.cos(heading) * halfLen;
         const dy = Math.sin(heading) * halfLen;
 
-        ctx.globalAlpha = Math.min(0.92, p.alpha + boostAlpha);
+        ctx.globalAlpha = Math.min(0.84, p.alpha + boostAlpha);
         ctx.strokeStyle = tokens.palette[p.slot];
-        ctx.lineWidth = 1.95;
+        ctx.lineWidth = 1.65;
         ctx.beginPath();
         ctx.moveTo(x - dx, y - dy);
         ctx.lineTo(x + dx, y + dy);
@@ -698,7 +805,11 @@
     for (const node of pipeNodes) {
       node.setAttribute("aria-selected", node.dataset.node === key ? "true" : "false");
     }
-    if (protoTitle) protoTitle.textContent = info.title;
+    if (protoTitle) {
+      delete protoTitle.dataset.rawText;
+      protoTitle.textContent = info.title;
+      hydrateKineticWave(protoTitle);
+    }
     if (protoDesc) protoDesc.textContent = info.desc;
     if (protoTransport) protoTransport.textContent = info.transport;
     if (protoBoundary) protoBoundary.textContent = info.boundary;
