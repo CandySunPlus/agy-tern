@@ -233,6 +233,7 @@ import {
 import { AGY_MOTION_CSS, COMPOSER_LAYOUT_CSS } from './surface-styles';
 import {
   ApprovalToolCard,
+  PinnedPlanDock,
   QueuedPromptsList,
   SessionTabsBar,
   WelcomeEmptyState,
@@ -544,6 +545,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     hasSuggestionsOrAt?: boolean;
     hasAttachments?: boolean;
     hasHud?: boolean;
+    hasPinnedPlan?: boolean;
+    pinnedPlanExpanded?: boolean;
   }): ResponsiveLayout {
     const st = stateManager.getActive();
     return computeResponsiveLayout(viewportCols(), viewportRows(), {
@@ -555,6 +558,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       hasAttachments: extra?.hasAttachments ?? (st.attachedFiles.length > 0 || st.attachedDirs.length > 0 || st.attachedImages.length > 0),
       hasImageAttachments: st.attachedImages.length > 0,
       hasHud: extra?.hasHud ?? false,
+      hasPinnedPlan: extra?.hasPinnedPlan ?? false,
+      pinnedPlanExpanded: extra?.pinnedPlanExpanded ?? false,
     });
   }
 
@@ -4588,7 +4593,12 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const showComposerBar = rowsNow >= 12;
     const startupBusy = agentConnecting || startupSyncingConfig || Boolean(sessionOperation);
     const startupLabel = sessionOperation ?? startupStageLabel(connectionStage);
-    const showHud = !!(busy || startupBusy || activeTools.length > 0 || sessionProcs.length > 0 || (planSummary && activePlan) || (!showComposerBar && contextUsage));
+    const planCompleted = Boolean(planSummary && planSummary.total > 0 && planSummary.done >= planSummary.total);
+    const planDismissed = Boolean(activePlan && planCompleted && st.planDockDismissedId === activePlan.id);
+    const showPinnedPlan = Boolean(activePlan && planSummary && !planDismissed);
+    const planDockExpanded = st.planDockExpanded ?? (!planCompleted && rowsNow >= 24);
+    const planBodyMaxH = (rowsNow >= 34 ? '10lines' : '6lines') as `${number}lines`;
+    const showHud = !!(busy || startupBusy || activeTools.length > 0 || sessionProcs.length > 0 || (!showComposerBar && contextUsage));
     const activeToolTop = activeTools.at(-1);
     const activeToolSummary = activeToolTop ? summarizeToolCall(activeToolTop.call, options.cwd) : undefined;
     const recentToolsDesc = (activeTools.length > 0 || sessionProcs.length > 0)
@@ -4645,6 +4655,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       hasSuggestionsOrAt: suggestions.length > 0 || atMatches.length > 0,
       hasAttachments,
       hasHud: showHud,
+      hasPinnedPlan: showPinnedPlan,
+      pinnedPlanExpanded: planDockExpanded,
     });
     const entryCallbacks: EntryCallbacks = {
       cwd: options.cwd,
@@ -4883,7 +4895,22 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       </col>,
       dock: <col align="center" gap="none">
         <col key="shell" role="agy.dock.center" max={{ w: '92ch' }} gap="xs">
+          {showPinnedPlan && activePlan && planSummary && <PinnedPlanDock
+            plan={activePlan}
+            summary={planSummary}
+            expanded={planDockExpanded}
+            maxBodyH={planBodyMaxH}
+            onToggleExpanded={next => {
+              st.planDockExpanded = next;
+              render();
+            }}
+            onDismiss={planCompleted ? () => {
+              st.planDockDismissedId = activePlan.id;
+              render();
+            } : undefined}
+          />}
           {showHud && <WorkingHudRow
+            useNativeChat={useNativeChat}
             busy={busy}
             cancelling={cancelling}
             startupBusy={startupBusy}
@@ -4896,8 +4923,6 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             hudAgeMs={hudAgeMs}
             activeSubagentCount={activeSubagentCount}
             hudInspectTarget={hudInspectTarget}
-            activePlan={activePlan}
-            planSummary={planSummary}
             showComposerBar={showComposerBar}
             contextUsage={contextUsage}
             metadata={metadata}
@@ -4961,6 +4986,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             })}
           </list>}
           {st.queuedPrompts.length > 0 && <QueuedPromptsList
+            useNativeChat={useNativeChat}
             queuedPrompts={st.queuedPrompts}
             canSendQueueHead={canSendQueueHead}
             onSendHead={() => {
@@ -6401,6 +6427,19 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       }
       if (key.ctrl && !key.alt && !key.meta && key.name === 'r' && !permissions.length && !authBusy) {
         openPanel({ kind: 'artifacts' });
+        continue;
+      }
+      if (key.alt && !key.ctrl && !key.meta && key.name === 'p' && !permissions.length && !authBusy) {
+        const currentSt = stateManager.getActive();
+        const currentPlan = stateManager.getConversation().currentPlan;
+        const currentSummary = formatPlanSummary(currentPlan);
+        if (currentPlan && currentSummary) {
+          const allDone = currentSummary.done >= currentSummary.total && currentSummary.total > 0;
+          const currentlyExpanded = currentSt.planDockExpanded ?? (!allDone && viewportRows() >= 24);
+          currentSt.planDockDismissedId = undefined;
+          currentSt.planDockExpanded = !currentlyExpanded;
+          render();
+        }
         continue;
       }
       if (key.ctrl && !key.alt && !key.meta && key.name === 'd' && !permissions.length && !authBusy &&

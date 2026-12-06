@@ -2238,6 +2238,7 @@ function renderKeysOverlay(ctx: PanelRenderContext): JSX.Element {
             { k: 'Ctrl+K', v: 'Open Commands & Quick Switcher palette' },
             { k: 'Shift+Tab', v: 'Cycle execution mode (default -> accept-edits -> plan)' },
             { k: 'Ctrl+O', v: 'Expand or collapse all reasoning thoughts & tool cards' },
+            { k: 'Alt+P', v: 'Expand or collapse pinned plan progress in dock' },
             { k: 'Ctrl+R', v: 'Open conversation Artifact Review panel (/artifact)' },
             { k: 'Ctrl+Tab / Alt+1..6', v: 'Cycle or jump between open session tabs' },
             { k: 'Ctrl+Up / Ctrl+Down', v: 'Jump to previous / next user turn in transcript' },

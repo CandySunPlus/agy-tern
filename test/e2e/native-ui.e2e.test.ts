@@ -96,9 +96,28 @@ describe('agy-tern native Tern E2E smoke', () => {
     );
     expect(liveThought.p['open']).toBe(true);
 
+    // Queue a follow-up prompt while streaming and verify non-overlapping working + queued dock containers.
+    harness.sendText('queued check');
+    const queueBtn = await harness.waitForNode(
+      node => node.k === 'button' && String(node.p['text'] ?? '').includes('Queue') && !node.p['disabled'],
+      4_000,
+    );
+    harness.sendAction(queueBtn.id, 'click');
+    const [hudNode, queueNode] = await Promise.all([
+      harness.waitForNode(node => node.id === 'dock.shell.hud' && node.p['role'] === 'agy.dock.working', 4_000),
+      harness.waitForNode(node => node.id === 'dock.shell.queue' && node.p['role'] === 'agy.dock.queue', 4_000),
+    ]);
+    expect(hudNode.p['chatPart']).toBeUndefined();
+    expect(queueNode.p['chatPart']).toBeUndefined();
+    expect(JSON.stringify(queueNode)).toContain('queued check');
+
     await harness.waitForText('Stream chunk 3/3.', 'main', 8_000);
-    await harness.waitForReady({ timeoutMs: 5_000 });
-    await new Promise(resolveDelay => setTimeout(resolveDelay, 80));
+    await harness.waitForText('queued check', 'main', 6_000);
+    await harness.waitForNode(
+      node => node.k === 'seg' && String(node.p['text'] ?? '') === 'Ready',
+      8_000,
+    );
+    await harness.waitForSettled(liveThought.id, 5_000);
     const settledThought = harness.findByKind('trace', 'main').find(node => node.id === liveThought.id);
     expect(settledThought?.p['open']).toBe(false);
     expect(settledThought?.p['status']).toBe('done');
@@ -484,12 +503,29 @@ describe('agy-tern native Tern E2E smoke', () => {
     harness.sendKey('esc');
     await waitLayerClosed();
 
-    // 6. demo-update-steps renders <checklist>, autoReview badge, and SubagentGroupCard
+    // 6. demo-update-steps renders <checklist> in transcript AND pins collapsible plan progress in dock (expand/collapse + Alt+P)
     harness.sendText('demo-update-steps');
     harness.sendKey('enter');
     await harness.waitForText('Updated steps and delegated 2 subagents.', 'main', 6_000);
     await harness.waitForNode(n => n.k === 'checklist' && JSON.stringify(n.p).includes('Apply parity patch'), 5_000);
     await harness.waitForNode(n => n.k === 'trace' && JSON.stringify(n.p).includes('Started 2 subagents'), 5_000);
+    const pinnedPlan = await harness.waitForNode(
+      n => n.id === 'dock.shell.plan-dock' && n.p['role'] === 'agy.dock.plan' && n.p['collapsible'] === true,
+      5_000,
+    );
+    expect(pinnedPlan.p['collapsed']).toBe(false);
+    expect(JSON.stringify(pinnedPlan)).toContain('Apply parity patch');
+    harness.sendKey('alt+p');
+    const collapsedPlan = await harness.waitForNode(
+      n => n.id === 'dock.shell.plan-dock' && n.p['collapsed'] === true,
+      4_000,
+    );
+    expect(collapsedPlan.p['collapsed']).toBe(true);
+    harness.sendKey('alt+p');
+    await harness.waitForNode(
+      n => n.id === 'dock.shell.plan-dock' && n.p['collapsed'] === false,
+      4_000,
+    );
     expect(harness.extractText('main')).toContain('Auto-approved');
     harness.assertWireInvariants();
 

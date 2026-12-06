@@ -1,12 +1,12 @@
 /** @jsxImportSource @stencil-hq/tern */
-import type { JSX, NodeJson } from '@stencil-hq/tern';
+import type { Extent, JSX, NodeJson } from '@stencil-hq/tern';
 import type { PermissionOption, ToolCallUpdate } from '@agentclientprotocol/sdk';
 import type { AgentMetadata, AgentSession, PermissionPrompt } from './contracts';
 import { extractAutoReviewMeta, type TranscriptEntry } from './model';
 import type { DiffMode } from './prefs';
 import type { QueuedPrompt } from './session-state';
 import type { LiveProcessInfo } from './task-monitor';
-import type { ResponsiveLayout, ToolSummary } from './ui-format';
+import type { PlanSummary, ResponsiveLayout, ToolSummary } from './ui-format';
 import { mapPlanStatusToChecklist, ToolBody, type InspectTarget } from './transcript-view';
 
 export interface WelcomeEmptyStateProps {
@@ -117,7 +117,68 @@ export function SessionTabsBar(props: SessionTabsBarProps): JSX.Element {
   </row>;
 }
 
+export interface PinnedPlanDockProps {
+  readonly plan: Extract<TranscriptEntry, { type: 'plan' }>;
+  readonly summary: PlanSummary;
+  readonly expanded: boolean;
+  readonly maxBodyH: Extent;
+  readonly onToggleExpanded: (expanded: boolean) => void;
+  readonly onDismiss?: () => void;
+}
+
+function clipPlanLabel(text: string | undefined, max = 52): string | undefined {
+  if (!text) return undefined;
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return undefined;
+  return clean.length > max ? `${clean.slice(0, max - 3)}...` : clean;
+}
+
+/** Pinned, collapsible active plan card anchored cleanly in the dock so progress stays visible while scrolling. */
+export function PinnedPlanDock(props: PinnedPlanDockProps): JSX.Element {
+  const { done, total } = props.summary;
+  const allDone = total > 0 && done >= total;
+  const anyFailed = props.plan.entries.some(item => item.status === 'failed');
+  const status = anyFailed ? 'error' : allDone ? 'done' : 'running';
+  const activeLabel = clipPlanLabel(props.summary.activeText);
+  const head = props.expanded
+    ? 'Plan'
+    : `Plan · ${done}/${total}${activeLabel ? ` · ${activeLabel}` : allDone ? ' · Completed' : ''}`;
+
+  return <card key="plan-dock" role="agy.dock.plan" icon="plan" status={status}
+    head={head}
+    meta={props.expanded ? `${done}/${total} done` : undefined}
+    end={<row gap="xs" align="center">
+      <button key="toggle" size="sm" variant="quiet"
+        icon={props.expanded ? 'chev-up' : 'chev'}
+        keys={['alt', 'p']}
+        title={props.expanded ? 'Collapse plan progress (Alt+P)' : 'Expand plan progress (Alt+P)'}
+        onClick={() => props.onToggleExpanded(!props.expanded)}>
+        {props.expanded ? 'Collapse' : 'Expand'}
+      </button>
+      {allDone && props.onDismiss && <button key="dismiss" size="sm" variant="quiet" icon="x"
+        title="Hide completed plan" onClick={props.onDismiss}>
+        Hide
+      </button>}
+    </row>}
+    collapsible collapsed={!props.expanded}
+    onToggle={event => props.onToggleExpanded(!(event.collapsed ?? props.expanded))}>
+    {props.expanded
+      ? <scroll key="plan-scroll" bar="always" max={{ h: props.maxBodyH }}>
+        <checklist key="plan-steps" mode="full"
+          phases={[{
+            items: props.plan.entries.map((item, index) => ({
+              id: String(index),
+              text: item.content,
+              status: mapPlanStatusToChecklist(item.status),
+            })),
+          }]} />
+      </scroll>
+      : <spacer key="plan-collapsed" size="none" />}
+  </card>;
+}
+
 export interface WorkingHudRowProps {
+  readonly useNativeChat: boolean;
   readonly busy: boolean;
   readonly cancelling: boolean;
   readonly startupBusy: boolean;
@@ -130,8 +191,6 @@ export interface WorkingHudRowProps {
   readonly hudAgeMs: number;
   readonly activeSubagentCount: number;
   readonly hudInspectTarget?: { toolCallId?: string; pid?: number };
-  readonly activePlan?: Extract<TranscriptEntry, { type: 'plan' }>;
-  readonly planSummary?: { done: number; total: number };
   readonly showComposerBar: boolean;
   readonly contextUsage?: { percent: number; summary: string };
   readonly metadata: AgentMetadata;
@@ -144,7 +203,10 @@ export interface WorkingHudRowProps {
 }
 
 export function WorkingHudRow(props: WorkingHudRowProps): JSX.Element {
-  return <row key="hud" role="omp.working" {...({ chatPart: 'working' } as Record<string, unknown>)} justify="between" align="center" gap="sm" wrap>
+  return <row key="hud"
+    role={props.useNativeChat ? 'omp.working' : 'agy.dock.working'}
+    {...(props.useNativeChat ? ({ chatPart: 'working' } as Record<string, unknown>) : {})}
+    justify="between" align="center" gap="sm" wrap>
     <row gap="sm" align="center" wrap>
       {(props.busy || props.activeToolsCount > 0 || props.sessionProcs.length > 0) ? <row key="live-turn" gap="sm" align="center" wrap>
         <spinner style="starburst" />
@@ -168,12 +230,6 @@ export function WorkingHudRow(props: WorkingHudRowProps): JSX.Element {
         <shimmer mode="classic" text={props.startupLabel} />
         <elapsed age={props.hudAgeMs} />
       </row>}
-      {props.activePlan && props.planSummary && <checklist key="plan-hud" mode="hud"
-        note={`${props.planSummary.done}/${props.planSummary.total}`}
-        phases={[{ title: 'Tasks', items: props.activePlan.entries.map((item, index) => ({
-          id: String(index), text: item.content,
-          status: mapPlanStatusToChecklist(item.status),
-        })) }]} />}
     </row>
     {!props.showComposerBar && props.contextUsage && <meter key="context" style="bar" size="sm"
       value={props.contextUsage.percent / 100}
@@ -237,6 +293,7 @@ export function ApprovalToolCard(props: ApprovalToolCardProps): JSX.Element {
 }
 
 export interface QueuedPromptsListProps {
+  readonly useNativeChat: boolean;
   readonly queuedPrompts: readonly QueuedPrompt[];
   readonly canSendQueueHead: boolean;
   readonly onSendHead: () => void;
@@ -246,28 +303,39 @@ export interface QueuedPromptsListProps {
 }
 
 export function QueuedPromptsList(props: QueuedPromptsListProps): JSX.Element {
-  return <col key="queue" role="omp.queue" {...({ chatPart: 'queue' } as Record<string, unknown>)} gap="xs">
-    {props.queuedPrompts.map((item, idx) => {
-      const label = item.text.trim().replace(/\s+/g, ' ');
-      const preview = label.length > 64 ? `${label.slice(0, 61)}...` : (label || `${item.images.length} image(s)`);
-      const metaParts = [
-        ...(item.files.length ? [`${item.files.length} file${item.files.length === 1 ? '' : 's'}`] : []),
-        ...(item.dirs.length ? [`${item.dirs.length} dir${item.dirs.length === 1 ? '' : 's'}`] : []),
-        ...(item.images.length ? [`${item.images.length} image${item.images.length === 1 ? '' : 's'}`] : []),
-      ];
-      return <row key={item.id} role="omp.queue.item" justify="between" align="center" gap="sm">
-        <text wrap="char">
-          <span s="accent">Queued #{idx + 1}</span>
-          <span>: {preview}</span>
-          {metaParts.length > 0 && <span s="muted"> ({metaParts.join(', ')})</span>}
-        </text>
-        <row gap="xs">
-          {idx === 0 && props.canSendQueueHead && <button size="sm" variant="primary" onClick={props.onSendHead}>Send</button>}
-          <button size="sm" variant="quiet" onClick={() => props.onEditAt(idx)}>Edit</button>
-          <button size="sm" variant="quiet" onClick={() => props.onDropAt(idx)}>Drop</button>
-          {idx === 0 && props.queuedPrompts.length > 1 && <button size="sm" variant="quiet" onClick={props.onManage}>Manage</button>}
-        </row>
-      </row>;
-    })}
-  </col>;
+  return <card key="queue"
+    role={props.useNativeChat ? 'omp.queue' : 'agy.dock.queue'}
+    {...(props.useNativeChat ? ({ chatPart: 'queue' } as Record<string, unknown>) : {})}
+    icon="inbox"
+    head={`Queued (${props.queuedPrompts.length})`}
+    meta={props.canSendQueueHead ? 'Ready to send' : 'Runs after current task'}
+    end={props.queuedPrompts.length > 1
+      ? <button size="sm" variant="quiet" onClick={props.onManage}>Manage</button>
+      : undefined}>
+    <col gap="xs">
+      {props.queuedPrompts.map((item, idx) => {
+        const label = item.text.trim().replace(/\s+/g, ' ');
+        const preview = label.length > 64 ? `${label.slice(0, 61)}...` : (label || `${item.images.length} image(s)`);
+        const metaParts = [
+          ...(item.files.length ? [`${item.files.length} file${item.files.length === 1 ? '' : 's'}`] : []),
+          ...(item.dirs.length ? [`${item.dirs.length} dir${item.dirs.length === 1 ? '' : 's'}`] : []),
+          ...(item.images.length ? [`${item.images.length} image${item.images.length === 1 ? '' : 's'}`] : []),
+        ];
+        return <row key={item.id}
+          role={props.useNativeChat ? 'omp.queue.item' : 'agy.dock.queue.item'}
+          justify="between" align="center" gap="sm" wrap>
+          <text wrap="word">
+            <span s="accent">#{idx + 1}</span>
+            <span> {preview}</span>
+            {metaParts.length > 0 && <span s="muted"> ({metaParts.join(', ')})</span>}
+          </text>
+          <row gap="xs" align="center">
+            {idx === 0 && props.canSendQueueHead && <button size="sm" variant="primary" onClick={props.onSendHead}>Send</button>}
+            <button size="sm" variant="quiet" onClick={() => props.onEditAt(idx)}>Edit</button>
+            <button size="sm" variant="quiet" onClick={() => props.onDropAt(idx)}>Drop</button>
+          </row>
+        </row>;
+      })}
+    </col>
+  </card>;
 }

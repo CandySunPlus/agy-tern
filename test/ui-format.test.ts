@@ -473,5 +473,32 @@ describe('ui formatting helpers', () => {
     expect(parseAutoCompactOverride('0.5M', 1_000_000)).toMatchObject({ tokens: 500_000, percent: 50 });
     expect(parseAutoCompactOverride('75%', 1_000_000)).toMatchObject({ tokens: 750_000, percent: 75 });
     expect(parseAutoCompactOverride('invalid', 1_000_000)).toBeUndefined();
+
+    const baseLayout = computeResponsiveLayout(120, 40, {
+      userComposerLines: 4,
+      userShowKeyLegend: true,
+      hasPermission: false,
+      hasSuggestionsOrAt: false,
+      queuedCount: 0,
+      hasAttachments: false,
+      hasImageAttachments: false,
+      hasHud: false,
+      hasPinnedPlan: false,
+      pinnedPlanExpanded: false,
+    });
+    const pinnedExpandedLayout = computeResponsiveLayout(120, 40, {
+      userComposerLines: 4,
+      userShowKeyLegend: true,
+      hasPermission: false,
+      hasSuggestionsOrAt: false,
+      queuedCount: 1,
+      hasAttachments: false,
+      hasImageAttachments: false,
+      hasHud: true,
+      hasPinnedPlan: true,
+      pinnedPlanExpanded: true,
+    });
+    expect(Number.parseInt(pinnedExpandedLayout.scrollMaxH, 10))
+      .toBeLessThan(Number.parseInt(baseLayout.scrollMaxH, 10));
   });
 });

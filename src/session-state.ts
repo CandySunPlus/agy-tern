@@ -38,6 +38,8 @@ export interface SessionUiState {
   lastDirs: string[];
   thoughtFoldOverrides: Map<string, boolean>;
   toolFoldOverrides: Map<string, boolean>;
+  planDockExpanded: boolean | undefined;
+  planDockDismissedId: string | undefined;
   focusedTurnIndex: number | undefined;
   historyVisibleCount: number;
   previewedMedia: Set<string>;
@@ -65,6 +67,8 @@ export function createSessionUiState(sessionId: string, initialDraft?: Draft): S
     lastDirs: [],
     thoughtFoldOverrides: new Map<string, boolean>(),
     toolFoldOverrides: new Map<string, boolean>(),
+    planDockExpanded: undefined,
+    planDockDismissedId: undefined,
     focusedTurnIndex: undefined,
     historyVisibleCount: DEFAULT_HISTORY_VISIBLE,
     previewedMedia: new Set<string>(),

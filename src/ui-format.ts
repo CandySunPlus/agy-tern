@@ -1511,6 +1511,8 @@ export interface ResponsiveLayoutInput {
   hasAttachments: boolean;
   hasImageAttachments: boolean;
   hasHud: boolean;
+  hasPinnedPlan?: boolean;
+  pinnedPlanExpanded?: boolean;
 }
 
 /** Derive responsive bounds for transcript scrollback, prose measure, dock, and modals from terminal size. */
@@ -1546,8 +1548,11 @@ export function computeResponsiveLayout(
       : 0;
   const attachRows = opts.hasAttachments ? (opts.hasImageAttachments ? 4 : 2) : 0;
   const hudRows = opts.hasHud ? 2 : 0;
-  const queuedRows = opts.queuedCount ? Math.min(opts.queuedCount * 2, 4) : 0;
-  const reserved = Math.min(safeRows - 4, baseDock + popupRows + attachRows + hudRows + queuedRows);
+  const planRows = opts.hasPinnedPlan
+    ? (opts.pinnedPlanExpanded ? Math.min(8, Math.max(4, Math.floor(safeRows * 0.2))) : 2)
+    : 0;
+  const queuedRows = opts.queuedCount ? Math.min(opts.queuedCount * 2 + 2, 6) : 0;
+  const reserved = Math.min(safeRows - 4, baseDock + popupRows + attachRows + hudRows + planRows + queuedRows);
   const scrollMaxH = `${Math.max(4, safeRows - reserved)}lines` as const;
 
   return {
