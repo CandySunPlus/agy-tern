@@ -2,6 +2,19 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [3.1.4] - 2026-12-07
+
+### Added
+- **Live & Exact `tok/s` Throughput in Composer Bar & `/context`** (by [@j0ltdevv](https://github.com/j0ltdevv) in [#3](https://github.com/oktavsm/agy-tern/pull/3)):
+  - Captures ACP `PromptResponse.usage` in `AgentSession.lastTurnUsage` ([src/agent.ts](src/agent.ts), [src/contracts.ts](src/contracts.ts)), validated cleanly and reset across turns and session switches.
+  - Displays live estimated `~tok/s` while streaming and exact `tok/s` upon turn completion inside `omp.composer.bar` (`<rate role="agy.composer.rate">`) with hovercard details (source, output/thought tokens, TTFT, `/context` hint) and non-wrapping mobile styling, plus `/context` average `tok/s` with `ch/s` subtitle ([src/turn-telemetry.ts](src/turn-telemetry.ts), [src/ui.tsx](src/ui.tsx), [src/panels.tsx](src/panels.tsx), [src/surface-styles.ts](src/surface-styles.ts)).
+- **Send Immediately (`Send now` / `Alt+Enter`) for Queued & Mid-Turn Prompts**:
+  - Added `Send now` controls in the busy composer bar (`Alt+Enter`), the docked `Queued (N)` card, and the `/queue` manager modal to cancel the active ACP turn (`session/cancel`) and immediately dispatch the selected prompt once the turn unwinds, preserving unsent drafts (`removeQueuedAt`) and restoring the prompt to the queue front if cancellation fails ([src/session-state.ts](src/session-state.ts), [src/ui-dock.tsx](src/ui-dock.tsx), [src/panels.tsx](src/panels.tsx), [src/ui.tsx](src/ui.tsx)).
+
+### Fixed
+- **Consistent Case-Insensitive `/codesearch` with `rg`** (reported by [@j0ltdevv](https://github.com/j0ltdevv)):
+  - Switched `searchWorkspaceCode` in [src/agy-settings.ts](src/agy-settings.ts) from `--smart-case` to `--ignore-case` so ripgrep matches the case-insensitive JS fallback on mixed-case queries, with stubbed `rg` test coverage in [test/agy-settings.test.ts](test/agy-settings.test.ts).
+
 ## [3.1.3] - 2026-12-07
 
 ### Added

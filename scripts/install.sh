@@ -56,7 +56,7 @@ Installs agy-tern into ~/.local/bin/agy-tern:
   - When Tern is detected, installs the optional agy-tern-bridge plugin into ~/.config/tern/plugins/agy-tern-bridge unless --no-tern-plugin is passed.
 
 Options:
-  --version TAG        Install a specific release tag from GitHub Releases (e.g. v3.1.3)
+  --version TAG        Install a specific release tag from GitHub Releases (e.g. v3.1.4)
   --repo REPO          Override GitHub repository (default: oktavsm/agy-tern)
   --force              Replace an existing non-symlink file at ~/.local/bin/agy-tern
   --uninstall          Remove the ~/.local/bin/agy-tern symlink, standalone data directory, and Tern bridge plugin

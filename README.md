@@ -117,9 +117,9 @@ agy-tern
 
 - **Install a specific release tag**:
   ```sh
-  curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash -s -- --version v3.1.3
+  curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash -s -- --version v3.1.4
   ```
-  On Windows PowerShell: `.\scripts\install.ps1 -Version v3.1.3` (from a local checkout or downloaded script).
+  On Windows PowerShell: `.\scripts\install.ps1 -Version v3.1.4` (from a local checkout or downloaded script).
 - **Direct GitHub raw installer URLs**:
   ```sh
   curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash
@@ -230,7 +230,7 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, plugi
 <summary>Keyboard Controls &amp; Slash Commands</summary>
 
 **Keyboard Controls**:
-- **Send / Queue / `@` Attachments**: `Enter` sends (or queues follow-up prompts while busy); `Shift+Enter` inserts a newline; in `@` autocomplete press `Tab` on a directory to drill into its contents (auto-quoting folders with spaces as `@"..."`), `Enter` to attach, and search case-insensitively by tokens or subsequences.
+- **Send / Queue / `@` Attachments**: `Enter` sends (or queues follow-up prompts while busy); `Alt+Enter` (or **Send now**) interrupts the active turn and sends immediately; `Shift+Enter` inserts a newline; in `@` autocomplete press `Tab` on a directory to drill into its contents (auto-quoting folders with spaces as `@"..."`), `Enter` to attach, and search case-insensitively by tokens or subsequences.
 - **Composer Editing**: `Ctrl+A` / `Ctrl+E` (line start/end, or toggle `Ctrl+A` select-all in `/settings`; `Meta+A` always selects all), `Ctrl+Left`/`Right` or `Alt+B`/`F` (word jump), `Up`/`Down` (wrapped lines or prompt history `History i/N`), `Ctrl+W`/`U`/`K`, `Ctrl+Z` (undo).
 - **Quick Panels & Session Tabs**: `Ctrl+K` opens the command palette, `Shift+Tab` cycles session mode (`default` / `plan` / `auto-edit`), `Ctrl+O` toggles thought/tool card folds across the transcript, `Ctrl+R` opens `/artifact` session files, `Ctrl+D` exits on an empty draft, `Ctrl+Tab` / `Alt+1..6` switch open session tabs, and `/keys` shows the full shortcut reference.
 - **Modals, Cancel & Quit**: `Esc` closes overlays without cancelling a running turn, or cancels an active turn when no modal is open; pressing `Esc` twice on an empty idle draft opens `/turns`. `Ctrl+C`, clicking **Quit**, or `/quit` exits `agy-tern` and drops into an interactive shell when launched directly inside Tern.
@@ -330,7 +330,7 @@ bun run dist/cli.js --doctor
 
 Thanks to everyone who has contributed to `agy-tern`:
 
-- [@j0ltdevv](https://github.com/j0ltdevv) - Auto-derived session titles and `OSC 0` terminal pane titles ([#2](https://github.com/oktavsm/agy-tern/pull/2))
+- [@j0ltdevv](https://github.com/j0ltdevv) - Auto-derived session titles & `OSC 0` terminal pane titles ([#2](https://github.com/oktavsm/agy-tern/pull/2)), live/exact `tok/s` throughput in composer bar & `/context` ([#3](https://github.com/oktavsm/agy-tern/pull/3))
 
 ---
 
