@@ -78,7 +78,7 @@ import {
   TranscriptStore,
   type SessionPreview,
 } from './history';
-import { SessionNames } from './session-names';
+import { deriveAutoSessionTitle, SessionNames } from './session-names';
 import { PromptTemplatesStore, type PromptTemplate } from './templates';
 import {
   applyDocWireEvent,
@@ -86,7 +86,7 @@ import {
   createDocReviewState,
   type DocReviewState,
 } from './doc-review';
-import { emitProgramStatus, openAgyTernInTernPane, openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention, startAgyMicServe, type ManagedMicServe, type ProgramStatusState } from './tern-window';
+import { emitPaneTitle, emitProgramStatus, openAgyTernInTernPane, openExternalUrl, openInTernSplit, openOfficialAgyInTernSplit, runCommandInTernSplit, sendDesktopNotification, sendTerminalAttention, startAgyMicServe, type ManagedMicServe, type ProgramStatusState } from './tern-window';
 import { createGitWorktree, listGitWorktrees, removeGitWorktree, type GitWorktreeEntry } from './worktrees';
 import {
   captureGitCheckpoint,
@@ -505,6 +505,13 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   let cachedSessionDiffs: SessionDiffItem[] = [];
   let turnStreamChars = 0;
   let turnFirstChunkAt: number | undefined;
+  let lastPaneTitle = '';
+
+  function pushPaneTitle(title: string): void {
+    if (quitting || title === lastPaneTitle) return;
+    lastPaneTitle = title;
+    emitPaneTitle(title);
+  }
 
   function notifyAttention(title: string, body: string): void {
     sendTerminalAttention(title, body);
@@ -3680,6 +3687,17 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       activeConv.finishTurn(Date.now(), !completedNormally);
       if (activeConv === stateManager.getConversation()) {
         void persistActiveTranscript();
+        const activeSid = stateManager.activeSessionId;
+        if (activeSid && !localNames.get(activeSid) && !sessionInfo.get(activeSid)?.title) {
+          const firstUser = activeConv.entries.find(entry => entry.type === 'message' && entry.role === 'user');
+          if (firstUser?.type === 'message') {
+            const label = deriveAutoSessionTitle(firstUser.text);
+            if (label) {
+              localNames.set(activeSid, label);
+              void names.set(activeSid, label).catch(() => {});
+            }
+          }
+        }
       }
       busy = false;
       turnStartedAt = undefined;
@@ -4540,6 +4558,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const conv = stateManager.getConversation();
     const st = stateManager.getActive();
     const sid = stateManager.activeSessionId;
+    pushPaneTitle(`AGY: ${sid ? sessionTitle(sid) : workspaceName}`);
     const permission = permissions[0];
     const approvalCall = permission && (conv.getTool(permission.request.toolCall.toolCallId)?.call ?? permission.request.toolCall);
     const approvalSummary = approvalCall ? summarizeToolCall(approvalCall, options.cwd) : undefined;
