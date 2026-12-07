@@ -1,8 +1,8 @@
-# agy-tern Feature Reference (v0.1.0 to v2.0.0)
+# agy-tern Feature Reference (v0.1.0 to v3.1.4)
 
-This document summarizes every user-facing capability shipped in `agy-tern` from its initial release through `v2.0.0`.
+This document summarizes every user-facing capability shipped in `agy-tern` from its initial release through `v3.1.4`.
 
-For chronological release notes, see [CHANGELOG.md](CHANGELOG.md). For highlights of the `v0.5.0` to `v2.0.0` upgrade wave, see [WHATS_NEW.md](WHATS_NEW.md). For installation and quickstart instructions, see [README.md](README.md).
+For chronological release notes, see [CHANGELOG.md](CHANGELOG.md). For highlights of the `v0.5.0` to `v3.1.4` release wave, see [WHATS_NEW.md](WHATS_NEW.md). For installation and quickstart instructions, see [README.md](README.md).
 
 ---
 
@@ -11,8 +11,8 @@ For chronological release notes, see [CHANGELOG.md](CHANGELOG.md). For highlight
 - **Official Subprocess Delegation**: Spawns `agy acp --sandbox` over stdio ACP v1. Authentication, OAuth credentials, model routing, tool execution, and Google API communication stay strictly inside the official `agy` binary.
 - **Zero Credential Storage**: `agy-tern` never stores tokens, cookies, or account secrets. Local state (`prefs.json`, `profiles.json`, session names, prompt history, templates, cached transcripts) lives under `$XDG_STATE_HOME/agy-tern` with `0700` directory and `0600` file permissions.
 - **Explicit One-Time Approvals**: Tool permission requests render inline via `<tool status="ask">` with server-provided option IDs only. Use `Tab`, `Ctrl+Y` (allow once), or `Ctrl+N` (deny); `Enter` never approves a tool call.
-- **Automatic Terminal Fallback**: Launches native Tern Surface Protocol UI inside Tern and automatically delegates to official `agy --sandbox` in non-Tern terminals.
-- **Built-In Diagnostics & Self-Updater**: `agy-tern --doctor [--json]` checks Bun, `agy`, ACP support, `tern`, the bridge plugin, `agent_command`, and clipboard binaries; `agy-tern update [--check|--force|--version TAG]` upgrades with SHA-256 verification (or fast-forward git pull on local clones).
+- **Automatic Terminal Fallback & Return-to-Shell Exit**: Launches native Tern Surface Protocol UI inside Tern (APC on POSIX, ConPTY `OSC 877` on native Windows 11) and delegates to official `agy --sandbox` in non-Tern terminals. When launched directly inside Tern without a parent shell, `Ctrl+C`, **Quit**, or `/quit` hands the pane cleanly to `$SHELL` (`pwsh.exe` / `powershell.exe` / `cmd.exe` on Windows) unless `AGY_TERN_NO_SHELL_FALLBACK=1` is set.
+- **Built-In Diagnostics & Cross-Platform Self-Updater**: `agy-tern --doctor [--json]` checks Bun, `agy`, ACP support, `tern`, the bridge plugin, `agent_command`, and clipboard tools; `agy-tern update [--check|--force|--version TAG]` upgrades across Linux, macOS, and Windows 11 with SHA-256 verification, safe archive path checks, and automatic `agy-tern-bridge` refresh (or fast-forward git pull on local clones).
 
 ---
 
@@ -26,7 +26,13 @@ For chronological release notes, see [CHANGELOG.md](CHANGELOG.md). For highlight
 - **Adaptive Rendering & Performance**:
   - Configurable streaming frame cap (`--max-fps 5..60`, default `25`) and motion mode (`--motion auto|full|reduced`) that follows terminal reduced-motion signals.
   - Per-entry memoization, settled-entry `settle` hints, bounded history windowing with on-demand expansion, and non-blocking async path-existence probes.
-- **Terminal Attention & Native Status Signals**: Emits `OSC 7501` (`idle` / `working` / `blocked`), `OSC 9;4` progress states (so Tern's `cx.agents:list()` tracks live state automatically), `OSC 9` terminal alerts, and best-effort OS desktop notifications (`notify-send` / `osascript`).
+- **Multi-Stage Startup Intro & Centered Spring Composer**:
+  - Launches empty desktop sessions with a Tern-native braille + ASCII aurora horizon sky, glowing Antigravity crest, streaming `flux` energy filament, stage-aware startup progress (`Opening workspace session`), and a centered `92ch` composer (`agy.dock.lift`) with quick-start chips.
+  - Typing or attaching context glides the composer cleanly to the bottom dock (`agy.dock.floor`, `560ms` spring) while respecting `prefers-reduced-motion` and keeping mobile layouts anchored without shrinking desktop viewports during dual-viewer connections.
+- **Pinned Collapsible Plan Dock & Live `tok/s` Throughput**:
+  - Active `update_steps` / ACP plans pin cleanly above the composer (`PinnedPlanDock`) with `Alt+P` expand/collapse controls and post-completion `Hide`.
+  - Displays live estimated `~tok/s` during streaming and exact `tok/s` from `PromptResponse.usage` upon turn completion inside the composer bar and `/context`, alongside non-overlapping working HUD and queued prompt stacks.
+- **Terminal Attention, Auto-Named Tabs & Native Status Signals**: Derives local session titles automatically from the first prompt (`deriveAutoSessionTitle`), emits deduplicated `OSC 0` terminal pane titles (`AGY: <session or workspace>`), `OSC 7501` (`idle` / `working` / `blocked`), `OSC 9;4` progress states (so Tern's `cx.agents:list()` tracks live state automatically), `OSC 9` terminal alerts, and OS desktop notifications (`notify-send` / `osascript`).
 
 ---
 
@@ -54,7 +60,9 @@ For chronological release notes, see [CHANGELOG.md](CHANGELOG.md). For highlight
 - **Multiline Native Composer**: `Enter` sends (or queues follow-up prompts while busy), `Shift+Enter` inserts a newline, `Up`/`Down` walks wrapped lines and persistent 50-entry workspace prompt history, `Ctrl+Z` undoes edits, and `Ctrl+A` supports either line-start or full select-all (configurable in `/settings`; `Meta+A` always selects all).
 - **`@` File, Directory & Gitignored Mention Autocomplete**: Fuzzy, case-insensitive, and multi-token search across the workspace and `--add-dir` roots (including `[gitignored]` paths). Press `Tab` on a directory to drill into its contents; auto-quotes paths containing spaces (`@"..."`).
 - **Clipboard Image Paste**: Attach screenshots and copied image files via `Ctrl+V` (with `agy-tern-bridge`), `Alt+V`, or `/paste-image` on Wayland (`wl-paste`), X11 (`xclip`), and macOS (`osascript` / `pngpaste`), plus auto-attach for pasted image paths.
-- **Prompt Queue (`/queue`)**: Queue multiple follow-up prompts while a turn is streaming; send the head item, reorder (`Move up`/`Move down`), edit back into draft, or drop items at any time.
+- **Prompt Queue (`/queue`) & Immediate Interrupt (`Send now` / `Alt+Enter`)**: Queue multiple follow-up prompts while a turn is streaming; reorder (`Move up`/`Move down`), edit back into draft, drop items, or click **Send now** (`Alt+Enter`) from the busy composer bar, docked queue card, or `/queue` modal to cancel the active ACP turn and dispatch immediately while preserving unsent drafts.
+- **Grouped `/model` & Orchestrator Configuration (`Alt+O`)**: Filter live ACP models across `All`, `Gemini`, `Orchestrator`, and `Claude` tabs, inspect inline Planner/Executor metadata, configure Orchestrator models atomically in `~/.gemini/antigravity-cli/settings.json`, or run one-shot prompts via `/model <id> <prompt>`.
+- **Full `agy 1.5.25` ACP & CLI Parity**: Supports native ACP `session/fork` (`/fork`), fast-resume session hydration (`session/resume`), `update_steps` `<checklist>` rendering, `_meta.antigravity.autoReview` badges, `SubagentGroupCard` grouping, `/skills`, `/hooks`, `/artifact` (`Ctrl+R`), `/codesearch` (`/cs` case-insensitive ripgrep), `/thinking [on|off]`, `/copy [n|btw]`, `/btw`, `/add-dir`, `/open`, `/logout`, standalone `agy` subcommand passthrough (`models`, `usage`, `changelog`, `mcp`, `plugin`, `conversations`, `remote-control`, `agents`, `mic-serve`), and headless `-p`/`--print` passthrough.
 - **Workspace Prompt Templates (`/templates`)**: Save, search, insert, and delete reusable per-workspace prompts.
 - **Composer Control Bar, Sticky Pinned Files & Turn Telemetry**: Clickable model, thinking effort, mode, usage, and context meter controls directly under the composer, with a 1-click **Compact** advisor when context usage crosses 75% or 90%, sticky pinned files (`/pin-file [path|clear]` or **Pin sticky** in the file inspector) that stay attached across turns until unpinned, a per-attachment token breakdown, and native `<chart kind="bars">` / `<chart kind="line">` turn latency & context growth telemetry inside `/context`.
 
@@ -113,4 +121,4 @@ Installed automatically into `~/.config/tern/plugins/agy-tern-bridge` (`plugin.t
   - **Session & Model**: Live ACP `configOptions` (model, reasoning effort, booleans) and remembered model/thinking defaults.
   - **Permissions & Sandbox**: Live mode selector, sandbox audit, account actions, and manual update check.
   - **Keybindings**: Complete interactive shortcut catalog.
-- **Key CLI Flags**: `--cwd`, `--add-dir`, `--agent`, `--model`, `--mode`, `--thinking`/`--effort`, `--append-system-prompt`, `--max-fps`, `--motion`, `--native-chat`/`--screen`, `-c`/`--continue`, `-r`/`--resume`/`--conversation`, `-i`/`--prompt-interactive`, `--agy`, `--doctor [--json]`, `-V`/`--version`, `-h`/`--help`.
+- **Key CLI Flags**: `update [--check|--force|--version TAG]`, standalone `agy` subcommands, `-p`/`--print`/`--output-format`/`--json-schema`/`--remote-agent`, `--cwd`, `--add-dir`, `--agent`, `--model`, `--mode`, `--thinking`/`--effort`, `--append-system-prompt`, `--sandbox`, `--log-file`, `--project`/`--new-project`/`--remote-control`, `--max-fps`, `--motion`, `--native-chat`/`--screen`, `-c`/`--continue`, `-r`/`--resume`/`--conversation`, `-i`/`--prompt-interactive`, `--agy`, `--doctor [--json]`, `-V`/`--version`, `-h`/`--help`.

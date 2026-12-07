@@ -325,8 +325,14 @@
                 <button type="button" class="stage-tab" data-shot="conversation" aria-pressed="true">
                   Conversation
                 </button>
+                <button type="button" class="stage-tab" data-shot="startup" aria-pressed="false">
+                  Startup Intro
+                </button>
                 <button type="button" class="stage-tab" data-shot="ready" aria-pressed="false">
                   Startup Dock
+                </button>
+                <button type="button" class="stage-tab" data-shot="model" aria-pressed="false">
+                  Model Picker
                 </button>
                 <button type="button" class="stage-tab" data-shot="followup" aria-pressed="false">
                   Follow-Up Modal
@@ -352,14 +358,14 @@
                   id="showcase-img"
                   class="stage-img"
                   src="assets/preview-conversation.png"
-                  alt="agy-tern conversation transcript with clickable tasks, inline diffs, and centered rounded composer"
+                  alt="agy-tern active conversation with inline native diff, pinned collapsible plan dock, and live tok/s throughput in Tern"
                   width="2560"
                   height="1640"
                 />
               </button>
               <div class="stage-statusbar">
                 <span class="stage-status-text" id="showcase-caption"
-                  >Live ACP conversation with clickable task tracking and inline diffs.</span
+                  >Live ACP conversation with inline native diffs, pinned collapsible plan progress, and tok/s throughput.</span
                 >
                 <span class="stage-status-tag">TSP · Native Surface</span>
               </div>
@@ -387,7 +393,7 @@
                 <form class="demo-composer" id="demo-form" data-glass="card" data-spotlight>
                   <div class="demo-controls-row">
                     <button type="button" class="demo-chip-btn" id="chip-model" data-cycle="model">
-                      Model: Gemini 3 Pro
+                      Model: Gemini 4 Neon
                     </button>
                     <button
                       type="button"

@@ -39,28 +39,34 @@
 <br />
 
 <p align="center">
-  <a href="https://agy-tern.oktaavsm.xyz/#film">
-    <img src="assets/intro-poster.png" alt="Watch the 45-second agy-tern introduction video with English voice-over" width="100%" />
-  </a>
+  <img src="assets/preview-conversation.png" alt="agy-tern active conversation with inline native diff, pinned collapsible plan dock, live tok/s throughput, and rounded composer over translucent Tern glass" width="100%" />
   <br />
-  <sub><strong>45-second narrated overview (English VO)</strong>: <a href="https://agy-tern.oktaavsm.xyz/#film">Watch on the landing page</a> · <a href="https://agy-tern.oktaavsm.xyz/assets/agy-tern-intro.mp4">Direct MP4 (1080p)</a></sub>
-</p>
-
-<p align="center">
-  <img src="assets/preview-conversation.png" alt="agy-tern conversation transcript with clickable tasks, inline diffs, and centered rounded composer" width="100%" />
+  <sub><strong>Active Conversation, Inline Diffs &amp; Pinned Plan Dock</strong>: auto-named OSC 0 tab, native inline diff actions, collapsible <code>Plan</code> progress (<code>Alt+P</code>), and live <code>tok/s</code> throughput.</sub>
 </p>
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="assets/preview-ready.png" alt="Centered startup composer and clickable usage control bar in Tern" />
+      <img src="assets/preview-startup.png" alt="agy-tern multi-stage startup animation with braille and ASCII aurora sky, Antigravity crest, and live ACP connection stages" />
       <br />
-      <sub><strong>Startup Composer &amp; Usage Bar</strong>: centered editor with model, effort, mode, and quota controls.</sub>
+      <sub><strong>Multi-Stage Startup Intro</strong>: braille + ASCII aurora sky, Antigravity crest, flux energy filament, and live ACP session progress.</sub>
     </td>
     <td width="50%" align="center">
-      <img src="assets/preview-followup-modal.png" alt="Interactive ACP follow-up question modal rendered over Tern surface" />
+      <img src="assets/preview-ready.png" alt="Centered startup composer with aurora sky, quick-start chips, and clickable usage control bar in Tern" />
       <br />
-      <sub><strong>ACP Follow-Up Modals</strong>: schema-validated <code>elicitation/create</code> forms and explicit approvals.</sub>
+      <sub><strong>Centered Startup Dock</strong>: 92ch rounded composer with quick-start chips, model, effort, mode, and quota controls.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/preview-model-modal.png" alt="Grouped /model picker modal with Gemini, Orchestrator, and Claude tabs plus Planner and Executor settings" />
+      <br />
+      <sub><strong>Grouped <code>/model</code> &amp; Orchestrator Picker</strong>: live ACP model families with inline Planner/Executor details (<code>Alt+O</code>).</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/preview-followup-modal.png" alt="Interactive ACP elicitation/create follow-up question modal rendered over translucent Tern conversation" />
+      <br />
+      <sub><strong>ACP Follow-Up Modals</strong>: schema-validated <code>elicitation/create</code> forms and explicit keyboard approvals.</sub>
     </td>
   </tr>
 </table>
@@ -170,11 +176,11 @@ agy-tern update --force  # Reinstall even on matching version or custom launcher
 
 ## Features
 
-Looking for the full catalog from `v0.1.0` through `v2.0.0`? See [FEATURES.md](FEATURES.md), [WHATS_NEW.md](WHATS_NEW.md), and [CHANGELOG.md](CHANGELOG.md).
+Looking for the full catalog from `v0.1.0` through `v3.1.4`? See [FEATURES.md](FEATURES.md), [WHATS_NEW.md](WHATS_NEW.md), and [CHANGELOG.md](CHANGELOG.md).
 
 | Area | Implemented Capabilities |
 | --- | --- |
-| **Surface & Composer** | Multi-stage startup progress, `starburst` activity indicator, centered dock-lift composer (`92ch`), `@` workspace + `[gitignored]` autocomplete, clipboard screenshots (`Alt+V`/`Ctrl+V`), prompt queue (`/queue`), prompt templates (`/templates`), and optional `--native-chat` mode (`Reader`/`Spine`/`Console`, `Fold Work`). |
+| **Surface & Composer** | Multi-stage startup aurora intro, `starburst` activity indicator, centered dock-lift composer (`92ch`), pinned collapsible Plan dock (`Alt+P`), live/exact `tok/s` throughput, `@` workspace + `[gitignored]` autocomplete, clipboard screenshots (`Alt+V`/`Ctrl+V`), prompt queue (`/queue`) with **Send now** (`Alt+Enter`), prompt templates (`/templates`), auto-named `OSC 0` pane titles, and optional `--native-chat` mode (`Reader`/`Spine`/`Console`, `Fold Work`). |
 | **Tool & Media UX** | Clickable tool steps (`Open file`, `Inspect`, `Inspect diff`, `Split`, `Copy`), syntax stacktrace parser with jump-to-split & **Fix this error**, foldable `<json>` trees, ANSI SGR logs, localhost `<web>` previews, inline `<doc>` review with margin comments, and right-side dock sheets (`Dock right`). |
 | **`agy` & ACP Parity** | Native `session/fork` (`/fork`), grouped `/model` families (`All`, `Gemini`, `Orchestrator`, `Claude`), `Alt+O` Orchestrator Planner/Executor settings synced to `~/.gemini/antigravity-cli/settings.json`, `update_steps` `<checklist>` rendering, `_meta.antigravity.autoReview` badges, `SubagentGroupCard`, `/skills`, `/hooks`, `/artifact`, `/codesearch`, and standalone `agy` / `-p` passthrough. |
 | **Git & Sessions** | `git write-tree` checkpoints (`/rewind`), sticky pinned files (`/pin-file`), parallel git worktree tabs (`/worktree`), per-folder presets (`/profile`), live child task monitor (`/tasks`), cross-workspace session search (`/sessions`), daily quota & commit heatmaps (`/usage`, `/commits`), and context telemetry `<chart>` (`/context`). |

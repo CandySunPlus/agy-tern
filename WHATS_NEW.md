@@ -1,8 +1,8 @@
-# What's New: v0.5.0 to v2.0.0 (2026-12-02)
+# What's New: v0.5.0 to v3.1.4
 
-This guide summarizes every capability, command, Tern integration, and stability improvement shipped across the four major releases published on **2026-12-02** (`v0.5.0`, `v0.6.0`, `v1.0.0`, and `v2.0.0`).
+This guide summarizes the major capabilities, Tern integrations, cross-platform milestones, and workflow refinements shipped from `v0.5.0` through `v3.1.4`.
 
-For the full evergreen capability catalog (`v0.1.0` to `v2.0.0`), see [FEATURES.md](FEATURES.md). For per-commit release notes, see [CHANGELOG.md](CHANGELOG.md).
+For the full evergreen capability catalog (`v0.1.0` to `v3.1.4`), see [FEATURES.md](FEATURES.md). For per-commit release notes, see [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -14,6 +14,10 @@ For the full evergreen capability catalog (`v0.1.0` to `v2.0.0`), see [FEATURES.
 | **v0.6.0** | `v0.6.0` | Native Chat Mode & Workspace Cockpit | `--native-chat` (`inline` `omp.session`), atomic `send`/`sendable`, `<tool status="ask">`, `<agent>` subagent cards, `/follow`, `/profile`, `/turns` fork, `/mic` |
 | **v1.0.0** | `v1.0.0` | Smart Rendering, Interactive Docs & Parallel Worktrees | `<stacktrace>`, foldable `<json>`, color `<ansi>`, `<web>` localhost preview, `/doc` margin comments, right-side sheet docking, `/worktree`, `agy-deck` widget + `OSC 9;4` |
 | **v2.0.0** | `v2.0.0` | Persistent Mission Control, CLI Lenses, Carly & Rewind | `[[blocks]]` Mission Control (Desktop/Web/Mobile), `[[lenses]]` for `agy` CLI, `tern.carly.export`, `/rewind` git `write-tree` checkpoints, `/pin-file`, inline `<questions>`, `<chart>` telemetry |
+| **v2.2.x** | `v2.2.3` | Startup Intro, Centered Spring Dock & Dual-Viewer Parity | Braille + ASCII aurora startup stage, centered `agy.dock.lift` spring composer, fast-resume (`session/resume`), progress-aware timeouts, consistent Desktop/Mobile widths |
+| **v3.0.0** | `v3.0.0` | Full `agy 1.5.25` ACP & CLI Parity | Native `session/fork` (`/fork`), grouped `/model` + `Alt+O` Orchestrator Planner/Executor settings, `update_steps` checklists, `autoReview` badges, `SubagentGroupCard`, `/skills`, `/hooks`, `/artifact`, `/codesearch`, standalone `agy` passthrough |
+| **v3.1.0 - v3.1.2** | `v3.1.2` | Native Windows 11, Return-to-Shell Exit & Hardened Updater | ConPTY `OSC 877` Windows 11 support (no WSL), `scripts/install.ps1`, interactive `$SHELL`/`pwsh.exe` exit handoff, SHA-256 self-updater hardening, landing site & auto-Bun installers |
+| **v3.1.3 - v3.1.4** | `v3.1.4` | Auto Session Titles, Pinned Plan Dock, Live `tok/s` & Send Now | Auto-derived session labels + `OSC 0` pane titles (#2), pinned collapsible Plan dock (`Alt+P`), live/exact `tok/s` throughput (#3), **Send now** (`Alt+Enter`) mid-turn interrupt, case-insensitive `/codesearch` |
 
 ---
 
@@ -89,22 +93,46 @@ For the full evergreen capability catalog (`v0.1.0` to `v2.0.0`), see [FEATURES.
 
 ---
 
+## 5. v2.2.x: Startup Aurora Intro, Centered Spring Dock & Dual-Viewer Stability
+
+- **Multi-Stage Tern Startup Intro (`WelcomeEmptyState`)**: Adds a dual-layer braille + ASCII aurora sky (`omp-intro`), spring-animated Antigravity crest, `flux` energy filament divider, per-glyph kinetic wordmark reveal, and stage-aware connection progress (`Opening workspace session (3/4 · starting MCP servers)`).
+- **Centered Startup Composer (`agy.dock.lift`)**: Opens empty desktop sessions with the `92ch` rounded composer centered under the crest and quick-start chips aligned below; glides cleanly to the bottom dock (`560ms` spring) as soon as typing or attachments begin.
+- **Fast-Resume & Dual-Viewer Consistency**: Uses `session/resume` with instant local history hydration when snapshots exist, raises cold MCP startup limits cleanly, and fixes prose width at `92ch` with `@media (max-width: 560px)` mobile rules so attaching Tern Mobile never shrinks Desktop prose.
+
+---
+
+## 6. v3.0.0: Full `agy 1.5.25` ACP & CLI Parity
+
+- **Grouped `/model` & Orchestrator Settings (`Alt+O`)**: Organizes live ACP models into `All`, `Gemini`, `Orchestrator`, and `Claude` tabs with inline Planner/Executor configuration persisted atomically (`0600`) to `~/.gemini/antigravity-cli/settings.json`.
+- **Native ACP `session/fork`, Checklists & `SubagentGroupCard`**: Adds `/fork`, live `update_steps` `<checklist>` rendering, `_meta.antigravity.autoReview` policy badges, and automatic grouping for consecutive subagent, workflow, and swarm launches.
+- **Expanded Command & CLI Passthrough**: Ships `/skills`, `/hooks`, `/artifact` (`Ctrl+R`), `/codesearch` (`/cs`), `/thinking [on|off]`, `/copy [n|btw]`, `/btw`, `/add-dir`, `/open`, `/logout`, `Shift+Tab` mode cycling, `Ctrl+O` fold toggle, standalone `agy` subcommand passthrough, and headless `-p`/`--print` forwarding.
+
+---
+
+## 7. v3.1.0 to v3.1.4: Windows 11, Pinned Plan Dock, Live `tok/s` & Send Now
+
+- **Native Windows 11 & Return-to-Shell Exit (`v3.1.0 - v3.1.2`)**: Adds native ConPTY `OSC 877` transport (no WSL), `scripts/install.ps1` with auto-Bun setup, PowerShell clipboard integration, hardened cross-platform `agy-tern update`, and clean interactive shell handoff (`$SHELL` / `pwsh.exe` / `powershell.exe` / `cmd.exe`) when exiting a standalone Tern pane via `Ctrl+C` or **Quit**.
+- **Auto Session Titles & Pinned Collapsible Plan Dock (`v3.1.3`)**: Automatically derives readable session labels and emits `OSC 0` pane titles (`AGY: <session>`) ([#2](https://github.com/oktavsm/agy-tern/pull/2)), promotes active plans into a collapsible `PinnedPlanDock` (`Alt+P`), and prevents dock overlap between working HUD and queued prompts.
+- **Live & Exact `tok/s` Throughput + Immediate Interrupt (`v3.1.4`)**: Displays live `~tok/s` while streaming and exact `tok/s` from `PromptResponse.usage` in the composer bar and `/context` ([#3](https://github.com/oktavsm/agy-tern/pull/3)), adds **Send now** (`Alt+Enter`) to cancel the active turn and dispatch queued prompts immediately, and aligns `/codesearch` ripgrep matching with `--ignore-case`.
+
+---
+
 ## Quick Verification Cheat Sheet
 
-Run these commands inside Tern after upgrading to `v2.0.0`:
+Run these commands inside Tern after upgrading to `v3.1.4`:
 
 ```sh
-agy-tern --version          # Verify 2.0.0 is active
+agy-tern --version          # Verify 3.1.4 is active
 agy-tern --doctor           # Verify agy, tern, bridge plugin, and clipboard tools
-tern plugin list            # Confirm: agy-tern-bridge 2.0.0 (1 blocks, 1 lenses, window ready)
+tern plugin list            # Confirm agy-tern-bridge is loaded and ready
 agy usage                   # Trigger the native agy-cli Tern command lens in any shell
 ```
 
 Inside an `agy-tern` session:
-- `/pin-file README.md` to pin a sticky context file across turns
-- `/context` to inspect pinned files, attachment token breakdown, and turn latency `<chart>` graphs
-- `/doc` to open the latest reply in interactive `<doc>` review with margin comments
-- `/worktree` to spin up a parallel branch session in a new Tern tab or split
-- `/rewind` to inspect git `write-tree` turn checkpoints and diff/restore tracked changes
-- `/profile` to save per-workspace model/effort/mode/account presets
+- `/model` to switch grouped Gemini, Orchestrator, or Claude models (`Alt+O` for Planner/Executor settings)
+- `Alt+P` to expand or collapse the pinned `Plan` progress dock
+- `Alt+Enter` (or **Send now**) while busy to interrupt the active turn and send a queued prompt immediately
+- `/context` to inspect pinned files, attachment token breakdown, live/exact `tok/s`, and latency `<chart>` graphs
+- `/codesearch` (`/cs`), `/skills`, `/hooks`, and `/artifact` (`Ctrl+R`) for workspace code and extension workflows
+- `/doc`, `/worktree`, `/rewind`, and `/profile` for margin-comment reviews, parallel branches, git checkpoints, and folder presets
 - Command Palette in Tern -> **New Antigravity Mission Control block** or **Edit widgets...** -> `agy-tern-bridge/agy-deck`

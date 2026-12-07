@@ -10,18 +10,28 @@
   const SHOTS = {
     conversation: {
       src: "assets/preview-conversation.png",
-      alt: "agy-tern conversation transcript with clickable tasks, inline diffs, and centered rounded composer",
-      caption: "Live ACP conversation with clickable task tracking and inline diffs.",
+      alt: "agy-tern active conversation with inline native diff, pinned collapsible plan dock, and live tok/s throughput in Tern",
+      caption: "Live ACP conversation with inline native diffs, pinned collapsible plan progress, and tok/s throughput.",
+    },
+    startup: {
+      src: "assets/preview-startup.png",
+      alt: "agy-tern multi-stage startup animation with braille and ASCII aurora sky, Antigravity crest, and ACP connection progress",
+      caption: "Multi-stage startup intro with braille + ASCII aurora sky, flux energy filament, and live ACP session progress.",
     },
     ready: {
       src: "assets/preview-ready.png",
-      alt: "Centered startup composer and clickable usage control bar in Tern",
-      caption: "Centered startup composer with model, effort, mode, and quota controls.",
+      alt: "Centered startup composer with aurora sky, quick-start chips, and clickable usage control bar in Tern",
+      caption: "Centered startup composer with quick-start chips, model, effort, mode, and quota controls.",
+    },
+    model: {
+      src: "assets/preview-model-modal.png",
+      alt: "Grouped /model picker modal with Gemini, Orchestrator, and Claude tabs plus Planner and Executor settings",
+      caption: "Grouped /model picker supplied by the active agy ACP session with Orchestrator Planner/Executor details.",
     },
     followup: {
       src: "assets/preview-followup-modal.png",
-      alt: "Interactive ACP follow-up question modal rendered over Tern surface",
-      caption: "Schema-validated ACP follow-up modals and explicit server-ID permissions.",
+      alt: "Interactive ACP follow-up question modal rendered over translucent Tern surface",
+      caption: "Schema-validated ACP elicitation/create follow-up modals and explicit server-ID approvals.",
     },
   };
 
@@ -715,7 +725,7 @@
   // Interactive Dock Glide Demo controls
   const chipModel = document.getElementById("chip-model");
   const chipEffort = document.getElementById("chip-effort");
-  const MODELS = ["Gemini 3 Pro", "Orchestrator", "Gemini 3 Flash"];
+  const MODELS = ["Gemini 4 Neon", "Orchestrator (Neon)", "Gemini 4 Hydrogen"];
   const EFFORTS = ["High", "Medium", "Low"];
   let modelIdx = 0;
   let effortIdx = 0;
@@ -880,8 +890,8 @@
       ],
       items: [
         ["Shift + Tab", "Cycle reasoning mode"],
-        ["Ctrl + O", "Expand or collapse tool work"],
-        ["Ctrl + V", "Attach screenshot image"],
+        ["Alt + P", "Expand or collapse pinned Plan dock"],
+        ["Alt + Enter", "Send now (interrupt and dispatch)"],
       ],
     },
     subagents: {
@@ -902,11 +912,11 @@
     commands: {
       title: "Official Slash-Command & @File Parity",
       badge: "ACP + Local Registry",
-      copy: "Direct autocomplete and execution parity for Antigravity commands, Orchestrator model presets, effort toggles, and fuzzy gitignored @file attachments.",
+      copy: "Direct autocomplete and execution parity for Antigravity commands, grouped /model Orchestrator presets (Alt+O), live tok/s telemetry, and fuzzy gitignored @file attachments.",
       metrics: [
-        ["/model presets", "Orchestrator Ready"],
+        ["/model presets", "Gemini / Orchestrator / Claude"],
         ["@file match", "Fuzzy + Gitignored"],
-        ["Prompt Queue", "/queue /templates"],
+        ["Queue & Speed", "Send now + live tok/s"],
       ],
       items: [
         ["/model · /effort · /mode", "Configure reasoning model, depth, and approval mode"],
