@@ -536,6 +536,7 @@ export async function searchWorkspaceCode(
   query: string,
   signal?: AbortSignal,
   extraDirs: readonly string[] = [],
+  rgBin = 'rg',
 ): Promise<CodeSearchMatch[]> {
   const needle = query.trim();
   if (needle.length < 2) return [];
@@ -545,7 +546,7 @@ export async function searchWorkspaceCode(
       '--line-number',
       '--column',
       '--no-heading',
-      '--smart-case',
+      '--ignore-case',
       '--max-count', '5',
       '--max-filesize', '512K',
       '--color', 'never',
@@ -555,7 +556,7 @@ export async function searchWorkspaceCode(
       needle,
       ...roots,
     ];
-    const { stdout } = await execFileAsync('rg', args, {
+    const { stdout } = await execFileAsync(rgBin, args, {
       cwd,
       signal,
       timeout: 5_000,

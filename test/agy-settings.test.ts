@@ -214,5 +214,20 @@ describe('agy settings, orchestrator, skills, hooks, artifacts, and code search'
     expect(matches.some(m => m.path.endsWith('shared.ts'))).toBe(true);
     expect(matches.some(m => m.path.includes('node_modules'))).toBe(false);
     expect(existsSync(workspace)).toBe(true);
+
+    // Verify ripgrep path passes --ignore-case (not --smart-case) so mixed-case queries match consistently.
+    const binDir = makeTempDir('agy-rg-stub-');
+    const stubRg = join(binDir, 'rg-stub');
+    const argsLog = join(binDir, 'args.txt');
+    writeFileSync(stubRg, `#!/usr/bin/env bash
+printf '%s\\n' "$@" > ${JSON.stringify(argsLog)}
+printf '%s:1:17:export function useTargetToken() {}\\n' ${JSON.stringify(join(extraDir, 'shared.ts'))}
+`, 'utf8');
+    chmodSync(stubRg, 0o755);
+    const rgMatches = await searchWorkspaceCode(workspace, 'targetToken', undefined, [extraDir], stubRg);
+    expect(rgMatches.some(m => m.path.endsWith('shared.ts'))).toBe(true);
+    const loggedArgs = readFileSync(argsLog, 'utf8');
+    expect(loggedArgs).toContain('--ignore-case');
+    expect(loggedArgs).not.toContain('--smart-case');
   });
 });
