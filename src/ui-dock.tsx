@@ -297,7 +297,9 @@ export interface QueuedPromptsListProps {
   readonly useNativeChat: boolean;
   readonly queuedPrompts: readonly QueuedPrompt[];
   readonly canSendQueueHead: boolean;
+  readonly canSendNow?: boolean;
   readonly onSendHead: () => void;
+  readonly onSendNowAt?: (idx: number) => void;
   readonly onEditAt: (idx: number) => void;
   readonly onDropAt: (idx: number) => void;
   readonly onManage: () => void;
@@ -309,7 +311,11 @@ export function QueuedPromptsList(props: QueuedPromptsListProps): JSX.Element {
     {...(props.useNativeChat ? ({ chatPart: 'queue' } as Record<string, unknown>) : {})}
     icon="inbox"
     head={`Queued (${props.queuedPrompts.length})`}
-    meta={props.canSendQueueHead ? 'Ready to send' : 'Runs after current task'}
+    meta={props.canSendQueueHead
+      ? 'Ready to send'
+      : props.canSendNow
+        ? 'Runs next · Send now interrupts current turn'
+        : 'Runs after current task'}
     end={props.queuedPrompts.length > 1
       ? <button size="sm" variant="quiet" onClick={props.onManage}>Manage</button>
       : undefined}>
@@ -332,6 +338,11 @@ export function QueuedPromptsList(props: QueuedPromptsListProps): JSX.Element {
           </text>
           <row gap="xs" align="center">
             {idx === 0 && props.canSendQueueHead && <button size="sm" variant="primary" onClick={props.onSendHead}>Send</button>}
+            {!props.canSendQueueHead && props.canSendNow && props.onSendNowAt && (
+              <button size="sm" variant="primary"
+                title="Interrupt current turn and send this queued message immediately"
+                onClick={() => props.onSendNowAt?.(idx)}>Send now</button>
+            )}
             <button size="sm" variant="quiet" onClick={() => props.onEditAt(idx)}>Edit</button>
             <button size="sm" variant="quiet" onClick={() => props.onDropAt(idx)}>Drop</button>
           </row>

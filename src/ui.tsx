@@ -219,6 +219,7 @@ import {
   hasRichConversationHistory,
   HistoryReplayCoordinator,
   SessionStateManager,
+  type QueuedPrompt,
   type ReplaySettledInfo,
 } from './session-state';
 import {
@@ -399,6 +400,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   let approvalChoice = 0;
   let busy = false;
   let cancelling = false;
+  let pendingImmediatePrompt: { conv: Conversation; item: QueuedPrompt } | undefined;
   let disconnected = false;
   let agentConnecting = false;
   let quitting = false;
@@ -1196,7 +1198,17 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   }
 
   function stop(): void {
-    if (!agent || !busy || cancelling) return;
+    if (!agent || !busy) return;
+    if (pendingImmediatePrompt) {
+      if (pendingImmediatePrompt.conv === stateManager.getConversation()) {
+        stateManager.prependQueued(pendingImmediatePrompt.item);
+      }
+      pendingImmediatePrompt = undefined;
+    }
+    if (cancelling) {
+      render();
+      return;
+    }
     cancelling = true;
     phase = 'Cancelling';
     clearPermissions();
@@ -1209,6 +1221,42 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       stateManager.getConversation().notice(error instanceof Error ? error.message : String(error), true);
       render();
     });
+  }
+
+  function sendPromptImmediately(item: QueuedPrompt): void {
+    if (quitting || disconnected || !agent || changingConfig || sessionOperation || authBusy) return;
+    if (!busy && !permissions.length) {
+      submitPrompt(formatPromptWithAttachments(item.text, item.files, item.dirs), item.images, item.files, item.dirs);
+      return;
+    }
+    if (!busy || permissions.length) return;
+    if (pendingImmediatePrompt && pendingImmediatePrompt.conv === stateManager.getConversation()) {
+      stateManager.prependQueued(pendingImmediatePrompt.item);
+    }
+    pendingImmediatePrompt = { conv: stateManager.getConversation(), item };
+    phase = 'Interrupting to send...';
+    clearPermissions();
+    clearElicitations();
+    const preview = item.text.trim().replace(/\s+/g, ' ').slice(0, 60);
+    showToast('Sending immediately', preview || `${item.images.length} image(s)`);
+    render();
+    if (!cancelling) {
+      cancelling = true;
+      void agent.cancel().catch(error => {
+        if (quitting) return;
+        cancelling = false;
+        if (pendingImmediatePrompt?.item === item) {
+          const pendingConv = pendingImmediatePrompt.conv;
+          pendingImmediatePrompt = undefined;
+          if (pendingConv === stateManager.getConversation()) {
+            stateManager.prependQueued(item);
+          }
+        }
+        phase = 'Cancellation failed';
+        stateManager.getConversation().notice(error instanceof Error ? error.message : String(error), true);
+        render();
+      });
+    }
   }
 
   function blobForImage(cacheKey: string, base64: string, mimeType: string): string | undefined {
@@ -3741,6 +3789,19 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       if (!quitting && !disconnected && (touchedWorkspace || Date.now() - lastWorkspaceIndexAt > 30_000)) {
         refreshWorkspaceFiles();
       }
+      const immediate = pendingImmediatePrompt;
+      if (immediate) {
+        pendingImmediatePrompt = undefined;
+        if (!quitting && !disconnected && agent && immediate.conv === stateManager.getConversation()) {
+          submitPrompt(
+            formatPromptWithAttachments(immediate.item.text, immediate.item.files, immediate.item.dirs),
+            immediate.item.images,
+            immediate.item.files,
+            immediate.item.dirs,
+          );
+          return;
+        }
+      }
       const currentState = stateManager.getActive();
       if (completedNormally && !quitting && !disconnected && !permissions.length && currentState.queuedPrompts.length > 0) {
         const next = stateManager.drainNextQueued();
@@ -3819,7 +3880,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     send();
   }
 
-  function send(): void {
+  function send(immediate = false): void {
     if (changingConfig || sessionOperation || authBusy || permissions.length) return;
     const st = stateManager.getActive();
     if (!st.draft.text.trim() && !st.attachedFiles.length && !st.attachedDirs.length && !st.attachedImages.length) return;
@@ -3828,7 +3889,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       const match = resolveCommand(text, availableCommands());
       if (match) {
         if (busy && !match.command.local) {
-          // Non-local server slash commands wait cleanly in queue like prompts.
+          // Non-local server slash commands wait cleanly in queue (or interrupt when sent immediately).
         } else {
           chooseCommand(match.command, match.args);
           return;
@@ -3836,7 +3897,11 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       } else {
         if (agent && !disconnected && metadata.availableCommands.length === 0) {
           stateManager.resetDraft();
-          submitPrompt(text);
+          if (busy && immediate) {
+            sendPromptImmediately({ id: 'immediate', text, files: [], dirs: [], images: [] });
+          } else {
+            submitPrompt(text);
+          }
           return;
         }
         const token = text.trimStart().slice(1).split(/\s+/)[0] ?? '';
@@ -3863,6 +3928,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const imagesToSend = [...st.attachedImages];
     stateManager.clearPendingDraftInputs();
     if (busy) {
+      if (immediate) {
+        sendPromptImmediately({ id: 'immediate', text, files: filesToSend, dirs: dirsToSend, images: imagesToSend });
+        return;
+      }
       stateManager.enqueuePrompt({ text, files: filesToSend, dirs: dirsToSend, images: imagesToSend });
       showToast('Queued follow-up prompt', trimmedPrompt || `${imagesToSend.length} image(s)`);
       render();
@@ -4442,6 +4511,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       pinnedTurnIds: st.pinnedTurnIds,
       queuedPrompts: st.queuedPrompts,
       canSendQueueHead: !busy && !permissions.length && !changingConfig && !sessionOperation && !authBusy && !!agent && !disconnected,
+      canSendQueueNow: busy && !cancelling && !permissions.length && !changingConfig && !sessionOperation && !authBusy && !!agent && !disconnected,
       gitMutationBusy,
       onJumpToTurn: jumpToTurnEntry,
       onTogglePinTurn: entryId => {
@@ -4473,10 +4543,17 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       },
       onSendQueuedHead: () => {
         if (busy || permissions.length || changingConfig || sessionOperation || authBusy || !agent || disconnected) return;
-        const next = stateManager.pullQueuedAt(0);
+        const next = stateManager.removeQueuedAt(0);
         if (!next) return;
         closePanel();
         submitPrompt(formatPromptWithAttachments(next.text, next.files, next.dirs), next.images, next.files, next.dirs);
+      },
+      onSendQueuedNow: idx => {
+        if (!busy || cancelling || permissions.length || changingConfig || sessionOperation || authBusy || !agent || disconnected) return;
+        const item = stateManager.removeQueuedAt(idx);
+        if (!item) return;
+        closePanel();
+        sendPromptImmediately(item);
       },
       onStageGitPath: filePath => mutateGitPath('stage', filePath),
       onUnstageGitPath: filePath => mutateGitPath('unstage', filePath),
@@ -4606,6 +4683,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const canSend = hasDraftContent && !busy && !changingConfig && !sessionOperation && !authBusy && !permission &&
       !!((agent && !disconnected) || (draftCommand && !hasAttachments));
     const canQueue = hasDraftContent && busy && !changingConfig && !sessionOperation && !authBusy && !permission &&
+      !!agent && !disconnected;
+    const canSendNow = busy && !cancelling && !changingConfig && !sessionOperation && !authBusy && !permission &&
       !!agent && !disconnected;
     const activePlan = conv.currentPlan;
     const planSummary = formatPlanSummary(activePlan);
@@ -5029,10 +5108,16 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             useNativeChat={useNativeChat}
             queuedPrompts={st.queuedPrompts}
             canSendQueueHead={canSendQueueHead}
+            canSendNow={canSendNow}
             onSendHead={() => {
-              const next = stateManager.pullQueuedAt(0);
+              const next = stateManager.removeQueuedAt(0);
               if (!next) return;
               submitPrompt(formatPromptWithAttachments(next.text, next.files, next.dirs), next.images, next.files, next.dirs);
+            }}
+            onSendNowAt={idx => {
+              const item = stateManager.removeQueuedAt(idx);
+              if (!item) return;
+              sendPromptImmediately(item);
             }}
             onEditAt={idx => {
               const pulled = stateManager.pullQueuedAt(idx);
@@ -5199,7 +5284,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 }}
                 onUndo={() => { if (!authBusy) applyUndo(); }}
                 onSend={handleExternalSend}
-                onAction={{ send, stop }} />
+                onAction={{ send: () => send(false), stop }} />
             </row>
             <row key="composer-bar" role="omp.composer.bar" {...({ composerPart: 'bar' } as Record<string, unknown>)} justify="between" align="center" gap="sm" wrap>
               <row role="agy.composer.bar.left" gap="xs" align="center" wrap>
@@ -5306,13 +5391,17 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 {busy ? <>
                   {hasDraftContent && <button size="sm" variant="default" icon="plus"
                     disabled={(!canQueue) && 'Wait until ready'}
-                    onClick={send}>Queue</button>}
+                    onClick={() => send(false)}>Queue</button>}
+                  {hasDraftContent && <button size="sm" variant="primary" icon="send" keys={['alt', 'enter']}
+                    disabled={(!canSendNow) && (cancelling ? 'Already interrupting turn' : 'Wait until ready')}
+                    title="Interrupt current turn and send immediately (Alt+Enter)"
+                    onClick={() => send(true)}>Send now</button>}
                   <button size="sm" variant="danger" icon="stop" keys={['esc']}
                     disabled={cancelling && 'Cancellation requested'}
                     onClick={stop}>{cancelling ? 'Stopping...' : 'Stop'}</button>
                 </> : <button size="sm" variant={permission ? 'default' : 'primary'} icon="send" keys={['enter']}
                   disabled={(!canSend) && (permission ? 'Resolve approval first' : 'Type a message')}
-                  onClick={send}>Send</button>}
+                  onClick={() => send(false)}>Send</button>}
               </row>
             </row>
           </col>
@@ -5595,6 +5684,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           });
           openSessionTabs = recordOpenSessionTab(openSessionTabs, id);
           if (prevId && prevId !== id && switched) {
+            pendingImmediatePrompt = undefined;
             gitDiffCache.clear();
             cachedDiffCountConversation = undefined;
             cachedDiffsConversation = undefined;
@@ -6549,6 +6639,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       if (authBusy) continue;
       if ((key.ctrl || key.meta) && !key.alt && key.name === 'z') {
         applyUndo();
+        continue;
+      }
+      if (key.alt && !key.ctrl && !key.meta && key.name === 'enter' && busy && !permissions.length) {
+        send(true);
         continue;
       }
       if (key.alt && !key.ctrl && !key.meta && key.name === 'v') {

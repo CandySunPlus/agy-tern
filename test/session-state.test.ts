@@ -130,6 +130,14 @@ describe('SessionStateManager', () => {
     expect(mgr.togglePinnedTurn('entry-1')).toBe(false);
     expect(mgr.drainNextQueued()?.text).toBe('p3');
     expect(mgr.pullQueuedAt(0)?.text).toBe('p1');
+    expect(mgr.getActive().draft.text).toBe('p1');
+    // removeQueuedAt must not overwrite the active composer draft; prependQueued restores at index 0.
+    mgr.getActive().draft = { text: 'keep draft', cursor: 10 };
+    const removed = mgr.removeQueuedAt(0);
+    expect(removed?.text).toBe('p2');
+    expect(mgr.getActive().draft.text).toBe('keep draft');
+    mgr.prependQueued(removed!);
+    expect(mgr.getActive().queuedPrompts[0]?.text).toBe('p2');
     expect(mgr.dropQueuedAt(0)?.text).toBe('p2');
     expect(mgr.deleteSession('s1')).toBe(false);
     mgr.switchSession('s2');

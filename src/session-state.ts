@@ -267,6 +267,16 @@ export class SessionStateManager {
     return this._activeState.queuedPrompts.shift();
   }
 
+  /** Remove and return a queued prompt by index without disturbing the current composer draft. */
+  removeQueuedAt(idx: number): QueuedPrompt | undefined {
+    return this._activeState.queuedPrompts.splice(idx, 1)[0];
+  }
+
+  /** Restore a queued prompt at the front of the active queue (e.g. if an interrupt fails). */
+  prependQueued(item: QueuedPrompt): void {
+    this._activeState.queuedPrompts.unshift(item);
+  }
+
   pullQueuedAt(idx: number): QueuedPrompt | undefined {
     const pulled = this._activeState.queuedPrompts.splice(idx, 1)[0];
     if (!pulled) return undefined;

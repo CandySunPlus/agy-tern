@@ -1012,5 +1012,27 @@ describe('panel renderers & transcript view helpers', () => {
     expect(queueJson).toContain('"role":"agy.dock.queue.item"');
     expect(queueJson).toContain('Next follow-up task after build passes');
     expect(queueJson).toContain('Manage');
+
+    const busyQueueNode = QueuedPromptsList({
+      useNativeChat: false,
+      queuedPrompts: [
+        { id: 'q1', text: 'Interrupt with urgent fix', files: [], dirs: [], images: [] },
+      ],
+      canSendQueueHead: false,
+      canSendNow: true,
+      onSendHead: () => {},
+      onSendNowAt: () => {},
+      onEditAt: () => {},
+      onDropAt: () => {},
+      onManage: () => {},
+    }) as unknown as { props: { meta?: string } };
+    expect(busyQueueNode.props.meta).toBe('Runs next · Send now interrupts current turn');
+    expect(JSON.stringify(busyQueueNode)).toContain('Send now');
+
+    const queuePanelCtx = baseContext({ kind: 'queue' });
+    queuePanelCtx.queuedPrompts = [{ id: 'q1', text: 'Urgent follow-up', files: [], dirs: [], images: [] }];
+    queuePanelCtx.canSendQueueNow = true;
+    queuePanelCtx.onSendQueuedNow = () => {};
+    expect(JSON.stringify(renderActivePanel(queuePanelCtx))).toContain('Send now');
   });
 });

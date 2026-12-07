@@ -276,6 +276,7 @@ export interface PanelRenderContext {
   pinnedTurnIds?: ReadonlySet<string>;
   queuedPrompts?: readonly QueuedPrompt[];
   canSendQueueHead?: boolean;
+  canSendQueueNow?: boolean;
   gitMutationBusy?: boolean;
   onJumpToTurn?(entryId: string, turnNumber: number): void;
   onTogglePinTurn?(entryId: string): void;
@@ -288,6 +289,7 @@ export interface PanelRenderContext {
   onPullQueued?(idx: number): void;
   onDropQueued?(idx: number): void;
   onSendQueuedHead?(): void;
+  onSendQueuedNow?(idx: number): void;
   onStageGitPath?(filePath: string): void;
   onUnstageGitPath?(filePath: string): void;
   onDiscardGitPath?(filePath: string, status: string): void;
@@ -1069,6 +1071,7 @@ function renderQueuePicker(ctx: PanelRenderContext): JSX.Element {
     preview={highlighted ? 'below' : 'none'}
     actions={[
       ...(ctx.canSendQueueHead && queue.length > 0 ? [{ id: 'send', label: 'Send #1' }] : []),
+      ...(ctx.canSendQueueNow && highlightedIdx >= 0 ? [{ id: 'send-now', label: 'Send now' }] : []),
       { id: 'up', label: 'Move up', disabled: highlightedIdx <= 0 ? (true as const) : undefined },
       { id: 'down', label: 'Move down', disabled: highlightedIdx < 0 || highlightedIdx >= queue.length - 1 ? (true as const) : undefined },
       { id: 'drop', label: 'Drop', disabled: highlightedIdx < 0 ? (true as const) : undefined },
@@ -1083,6 +1086,9 @@ function renderQueuePicker(ctx: PanelRenderContext): JSX.Element {
     onAction={{
       close: ctx.onClosePanel,
       send: () => ctx.onSendQueuedHead?.(),
+      'send-now': () => {
+        if (highlightedIdx >= 0) ctx.onSendQueuedNow?.(highlightedIdx);
+      },
       up: () => {
         if (highlightedIdx > 0 && highlighted) {
           ctx.onMoveQueued?.(highlightedIdx, highlightedIdx - 1);
@@ -2239,6 +2245,7 @@ function renderKeysOverlay(ctx: PanelRenderContext): JSX.Element {
             { k: 'Shift+Tab', v: 'Cycle execution mode (default -> accept-edits -> plan)' },
             { k: 'Ctrl+O', v: 'Expand or collapse all reasoning thoughts & tool cards' },
             { k: 'Alt+P', v: 'Expand or collapse pinned plan progress in dock' },
+            { k: 'Alt+Enter', v: 'Interrupt current turn and send message immediately while busy' },
             { k: 'Ctrl+R', v: 'Open conversation Artifact Review panel (/artifact)' },
             { k: 'Ctrl+Tab / Alt+1..6', v: 'Cycle or jump between open session tabs' },
             { k: 'Ctrl+Up / Ctrl+Down', v: 'Jump to previous / next user turn in transcript' },

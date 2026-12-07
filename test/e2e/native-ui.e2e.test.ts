@@ -110,6 +110,7 @@ describe('agy-tern native Tern E2E smoke', () => {
     expect(hudNode.p['chatPart']).toBeUndefined();
     expect(queueNode.p['chatPart']).toBeUndefined();
     expect(JSON.stringify(queueNode)).toContain('queued check');
+    expect(JSON.stringify(queueNode)).toContain('Send now');
 
     await harness.waitForText('Stream chunk 3/3.', 'main', 8_000);
     await harness.waitForText('queued check', 'main', 6_000);
@@ -124,6 +125,22 @@ describe('agy-tern native Tern E2E smoke', () => {
     const agentMessage = harness.findByKind('message', 'main').find(node => node.p['author'] === 'Antigravity');
     expect(JSON.stringify(agentMessage)).toContain(brandBlob);
     expect(harness.getSettledIds().length).toBeGreaterThanOrEqual(2);
+
+    // Trigger a slow streaming turn, then click Send now to interrupt and dispatch immediately.
+    harness.sendText('stream');
+    harness.sendKey('enter');
+    await harness.waitForText('Stream chunk 1/3.', 'main', 5_000);
+    harness.sendText('urgent interrupt');
+    const sendNowBtn = await harness.waitForNode(
+      node => node.k === 'button' && String(node.p['text'] ?? '').includes('Send now') && !node.p['disabled'],
+      4_000,
+    );
+    harness.sendAction(sendNowBtn.id, 'click');
+    await harness.waitForText('urgent interrupt', 'main', 8_000);
+    await harness.waitForNode(
+      node => node.k === 'seg' && String(node.p['text'] ?? '') === 'Ready',
+      8_000,
+    );
     harness.assertWireInvariants();
 
     // Verify /settings navigation, ACP config (Thinking level, Model picker, boolean toggle), and sub-panel Esc return BEFORE /fixture-refresh shrinks options.
