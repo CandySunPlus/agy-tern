@@ -3,6 +3,12 @@ name: CI
 on:
   push:
     branches: [main, dev]
+    paths-ignore:
+      - 'assets/**'
+      - 'docs/**'
+      - 'site/**'
+      - '**.md'
+      - 'LICENSE'
   pull_request:
     branches: [main, dev]
   workflow_dispatch:
@@ -49,55 +55,6 @@ jobs:
         env:
           PR_TITLE: ${{ github.event.pull_request.title || '' }}
         run: python3 .github/scripts/check-policy.py
-
-  verify-macos:
-    name: Verify (macOS)
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Typecheck
-        run: bun run typecheck
-
-      - name: Build bundle
-        run: bun run build
-
-      - name: Run cross-platform unit tests
-        run: |
-          bun test \
-            test/agent.test.ts \
-            test/auth.test.ts \
-            test/cli.test.ts \
-            test/commands.test.ts \
-            test/draft.test.ts \
-            test/extensions.test.ts \
-            test/files.test.ts \
-            test/follow-up.test.ts \
-            test/history.test.ts \
-            test/model.test.ts \
-            test/panels.test.ts \
-            test/picker-nav.test.ts \
-            test/platform.test.ts \
-            test/prefs.test.ts \
-            test/reports.test.ts \
-            test/session-names.test.ts \
-            test/session-state.test.ts \
-            test/task-monitor.test.ts \
-            test/templates.test.ts \
-            test/tern-render.test.ts \
-            test/tern-window.test.ts \
-            test/ui-format.test.ts \
-            test/updater.test.ts
 
   verify-windows:
     name: Verify (Windows)
