@@ -26,7 +26,7 @@ Installs agy-tern for native Windows into %LOCALAPPDATA%\agy-tern\bin\agy-tern.c
   - When Tern is detected, installs the optional agy-tern-bridge plugin into %APPDATA%\Tern\plugins\agy-tern-bridge unless -NoTernPlugin is passed.
 
 Options:
-  -Version TAG     Install a specific release tag from GitHub Releases (e.g. v3.1.2)
+  -Version TAG     Install a specific release tag from GitHub Releases (e.g. v3.1.3)
   -Repo REPO       Override GitHub repository (default: oktavsm/agy-tern)
   -Force           Replace an existing non-agy-tern file at %LOCALAPPDATA%\agy-tern\bin\agy-tern.cmd
   -Uninstall       Remove agy-tern.cmd shim, standalone data directory, and Tern bridge plugin

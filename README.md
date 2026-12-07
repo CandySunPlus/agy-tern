@@ -117,9 +117,9 @@ agy-tern
 
 - **Install a specific release tag**:
   ```sh
-  curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash -s -- --version v3.1.2
+  curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash -s -- --version v3.1.3
   ```
-  On Windows PowerShell: `.\scripts\install.ps1 -Version v3.1.2` (from a local checkout or downloaded script).
+  On Windows PowerShell: `.\scripts\install.ps1 -Version v3.1.3` (from a local checkout or downloaded script).
 - **Direct GitHub raw installer URLs**:
   ```sh
   curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash

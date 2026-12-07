@@ -2,7 +2,7 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
-## [Unreleased]
+## [3.1.3] - 2026-12-07
 
 ### Added
 - **Auto Session Titles & OSC 0 Terminal Pane Title** (by [@j0ltdevv](https://github.com/j0ltdevv) in [#2](https://github.com/oktavsm/agy-tern/pull/2)):
