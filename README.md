@@ -326,6 +326,14 @@ bun run dist/cli.js --doctor
 
 ---
 
+## Contributors
+
+Thanks to everyone who has contributed to `agy-tern`:
+
+- [@j0ltdevv](https://github.com/j0ltdevv) - Auto-derived session titles and `OSC 0` terminal pane titles ([#2](https://github.com/oktavsm/agy-tern/pull/2))
+
+---
+
 ## Contributing & License
 
 Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [AGENTS.md](AGENTS.md), and [SECURITY.md](SECURITY.md) before opening a pull request or reporting security issues. Release history lives in [CHANGELOG.md](CHANGELOG.md).

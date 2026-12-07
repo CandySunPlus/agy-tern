@@ -2,6 +2,22 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Auto Session Titles & OSC 0 Terminal Pane Title** (by [@j0ltdevv](https://github.com/j0ltdevv) in [#2](https://github.com/oktavsm/agy-tern/pull/2)):
+  - Automatically derives a single-line local session label (up to 48 characters) from the first user prompt when a turn finishes on an unnamed session (`deriveAutoSessionTitle` in [src/session-names.ts](src/session-names.ts)), while preserving `/rename` and server-provided titles.
+  - Emits deduplicated TTY-only `OSC 0` terminal pane/tab titles (`AGY: <session or workspace>`) via `buildPaneTitleSequence` and `emitPaneTitle` in [src/tern-window.ts](src/tern-window.ts) and [src/ui.tsx](src/ui.tsx), with control-character and Unicode surrogate hardening plus unit tests in [test/session-names.test.ts](test/session-names.test.ts) and [test/tern-window.test.ts](test/tern-window.test.ts).
+- **Pinned Collapsible Plan Dock**:
+  - Promoted active plan progress into `PinnedPlanDock` in [src/ui-dock.tsx](src/ui-dock.tsx) with header/button/keyboard (`Alt+P`) expand and collapse controls plus post-completion `Hide`.
+
+### Fixed & Improved
+- **Dock Queue vs Running Task Overlap**:
+  - Separated non-native-chat `WorkingHudRow` (`agy.dock.working`) and `QueuedPromptsList` (`agy.dock.queue`) from inline `omp.*` dock positioning rules in [src/ui-dock.tsx](src/ui-dock.tsx) and [src/surface-styles.ts](src/surface-styles.ts) so queued follow-up prompts and live task status stack cleanly without overlapping.
+- **PR Policy Gate, Release Notes & Landing Page**:
+  - Added required `Policy` workflow ([.github/workflows/policy.yml](.github/workflows/policy.yml)), reusable policy checker ([.github/scripts/check-policy.py](.github/scripts/check-policy.py)), CI concurrency/timeouts ([.github/workflows/ci.yml](.github/workflows/ci.yml)), GitHub release notes config ([.github/release.yml](.github/release.yml)), and refreshed [CONTRIBUTING.md](CONTRIBUTING.md) and [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md).
+  - Simplified the landing page video showcase (`site/`) to pure autoplay with scroll-linked optical expansion and per-section choreography.
+
 ## [3.1.2] - 2026-12-06
 
 ### Fixed & Improved
