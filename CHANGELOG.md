@@ -2,6 +2,22 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [3.1.6] - 2026-12-11
+
+### Added
+- **Instant `/sessions` & `--continue` via Local SQLite Index**:
+  - Added read-only `readOfficialConversationSummaries()` in [src/history.ts](src/history.ts) reading `~/.gemini/antigravity-cli/conversation_summaries.db` (excluding child subagent rows, filtering by workspace or all workspaces, and normalizing timestamps) so `/sessions` loads in milliseconds instead of hitting 60s ACP `session/list` timeouts.
+  - Serialized ACP `session/list` fallback in [src/ui.tsx](src/ui.tsx) to prevent parallel N+1 conversation scans when the SQLite index is absent.
+- **Verification Link Recovery & Live Startup Diagnostics**:
+  - Added bounded ACP process-log diagnostics (`parseAcpLogDiagnostics`, `readAcpLogDiagnostics`) in [src/agent.ts](src/agent.ts) to read only the active `agy acp` PID log tail (never touching credential files), surfacing slow-connecting MCP server names on step 3/4 and timeout messages plus extracting Google `validation_url` links when `agy acp` emits a short `Verification Required` reply or startup eligibility error ([src/contracts.ts](src/contracts.ts), [src/transcript-view.tsx](src/transcript-view.tsx), [src/ui.tsx](src/ui.tsx)).
+- **Inline Bearer Token Auth in `/mcp`**:
+  - Added `Set Bearer token` in `/mcp` ([src/extensions.ts](src/extensions.ts), [src/panels.tsx](src/panels.tsx), [src/ui.tsx](src/ui.tsx)) so HTTP MCP servers can accept an API token directly inside `agy-tern` via official `agy mcp add --type http --header "Authorization: Bearer <token>"` without storing tokens locally, while clearly labeling interactive OAuth actions as `OAuth login (agy)` / `OAuth in agy`.
+
+### Fixed & Improved
+- **`/usage` Parser & `5h limit` / `Weekly limit` Progress Bars**:
+  - Fixed `parseQuotaReport` in [src/reports.ts](src/reports.ts) to accept `agy 1.5.28` rows with an empty 4th reset column on 100% unused quota pools instead of failing the entire report.
+  - Polished `/usage` in [src/ui-format.ts](src/ui-format.ts) and [src/panels.tsx](src/panels.tsx) with high-priority `5h limit` and `Weekly limit` window badges, visible `<meter>` quota bars, `Full` status for unused pools, and window-specific `Tightest quota` / `Next reset` summary cards.
+
 ## [3.1.5] - 2026-12-10
 
 ### Added

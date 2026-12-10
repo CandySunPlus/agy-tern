@@ -123,9 +123,9 @@ agy-tern
 
 - **Install a specific release tag**:
   ```sh
-  curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash -s -- --version v3.1.5
+  curl -fsSL https://agy-tern.oktaavsm.xyz/install.sh | bash -s -- --version v3.1.6
   ```
-  On Windows PowerShell: `.\scripts\install.ps1 -Version v3.1.5` (from a local checkout or downloaded script).
+  On Windows PowerShell: `.\scripts\install.ps1 -Version v3.1.6` (from a local checkout or downloaded script).
 - **Direct GitHub raw installer URLs**:
   ```sh
   curl -fsSL https://raw.githubusercontent.com/oktavsm/agy-tern/main/scripts/install.sh | bash
@@ -176,7 +176,7 @@ agy-tern update --force  # Reinstall even on matching version or custom launcher
 
 ## Features
 
-Looking for the full catalog from `v0.1.0` through `v3.1.5`? See [FEATURES.md](FEATURES.md), [WHATS_NEW.md](WHATS_NEW.md), and [CHANGELOG.md](CHANGELOG.md).
+Looking for the full catalog from `v0.1.0` through `v3.1.6`? See [FEATURES.md](FEATURES.md), [WHATS_NEW.md](WHATS_NEW.md), and [CHANGELOG.md](CHANGELOG.md).
 
 | Area | Implemented Capabilities |
 | --- | --- |
