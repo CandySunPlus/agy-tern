@@ -1,7 +1,10 @@
+import { Database } from 'bun:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ToolCallUpdate } from '@agentclientprotocol/sdk';
 import type { TranscriptEntry } from './model';
 import { chmodBestEffort, defaultAgyTernStateDir } from './platform';
@@ -522,4 +525,131 @@ export async function readSessionPreview(
   });
   if (!brainLoaded) return undefined;
   return buildSessionPreviewFromEntries(brainLoaded.entries, brainLoaded.source, brainLoaded.truncated);
+}
+
+export interface LocalSessionSummaryRow {
+  sessionId: string;
+  cwd: string;
+  title?: string;
+  updatedAt?: string;
+  stepCount?: number;
+}
+
+function canonicalSummaryPath(target: string): string {
+  const abs = resolve(target);
+  try {
+    return realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
+function parseWorkspaceUri(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('file://')) {
+    try {
+      const converted = fileURLToPath(trimmed);
+      return converted && !converted.includes('\0') ? converted : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return isAbsolute(trimmed) && !trimmed.includes('\0') ? trimmed : undefined;
+}
+
+function normalizeSummaryTimestamp(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const isoCandidate = trimmed
+    .replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(?:\.(\d+))?(.*)$/, (_m, d: string, t: string, frac: string | undefined, tz: string) => {
+      const ms = frac ? `.${frac.slice(0, 3).padEnd(3, '0')}` : '';
+      const cleanTz = tz.trim() === '+00:00' || tz.trim() === '' ? 'Z' : tz.trim();
+      return `${d}T${t}${ms}${cleanTz}`;
+    });
+  const parsed = Date.parse(isoCandidate);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : trimmed;
+}
+
+/**
+ * Fast read-only index reader for Antigravity's local `conversation_summaries.db`.
+ * Returns `undefined` when the SQLite index does not exist or cannot be read so callers can fall back to ACP `session/list`.
+ */
+export function readOfficialConversationSummaries(options?: {
+  cwd?: string;
+  allWorkspaces?: boolean;
+  limit?: number;
+  appDataDir?: string;
+}): LocalSessionSummaryRow[] | undefined {
+  const baseDir = options?.appDataDir ?? join(homedir(), '.gemini', 'antigravity-cli');
+  const dbPath = join(baseDir, 'conversation_summaries.db');
+  if (!existsSync(dbPath)) return undefined;
+
+  const limit = Math.min(Math.max(1, options?.limit ?? 300), 1000);
+  const filterCwd = !options?.allWorkspaces && options?.cwd ? canonicalSummaryPath(options.cwd) : undefined;
+  let db: Database | undefined;
+  try {
+    db = new Database(dbPath, { readonly: true });
+    const query = db.query<{
+      conversation_id: string;
+      title: string;
+      step_count: number;
+      last_modified_time: string;
+      workspace_uris: string;
+    }, [number]>(
+      `SELECT conversation_id, title, step_count, last_modified_time, workspace_uris
+       FROM conversation_summaries
+       WHERE (parent_conversation_id = '' OR parent_conversation_id IS NULL)
+       ORDER BY last_modified_time DESC
+       LIMIT ?`,
+    );
+    const rawRows = query.all(limit);
+    const out: LocalSessionSummaryRow[] = [];
+    for (const row of rawRows) {
+      const sessionId = typeof row.conversation_id === 'string' ? row.conversation_id.trim() : '';
+      if (!sessionId) continue;
+      let parsedUris: string[] = [];
+      if (typeof row.workspace_uris === 'string' && row.workspace_uris.trim()) {
+        try {
+          const decoded: unknown = JSON.parse(row.workspace_uris);
+          if (Array.isArray(decoded)) {
+            parsedUris = decoded
+              .map(item => (typeof item === 'string' ? parseWorkspaceUri(item) : undefined))
+              .filter((item): item is string => Boolean(item));
+          }
+        } catch {
+          const single = parseWorkspaceUri(row.workspace_uris);
+          if (single) parsedUris = [single];
+        }
+      }
+      let matchedCwd = parsedUris[0];
+      if (filterCwd) {
+        const hit = parsedUris.find(uriPath => canonicalSummaryPath(uriPath) === filterCwd);
+        if (!hit) continue;
+        matchedCwd = hit;
+      }
+      if (!matchedCwd) {
+        if (filterCwd) continue;
+        matchedCwd = options?.cwd ? resolve(options.cwd) : homedir();
+      }
+      const cleanTitle = typeof row.title === 'string' && row.title.trim() ? row.title.trim() : undefined;
+      out.push({
+        sessionId,
+        cwd: matchedCwd,
+        ...(cleanTitle ? { title: cleanTitle } : {}),
+        ...(row.last_modified_time ? { updatedAt: normalizeSummaryTimestamp(row.last_modified_time) } : {}),
+        ...(typeof row.step_count === 'number' && row.step_count > 0 ? { stepCount: row.step_count } : {}),
+      });
+    }
+    return out;
+  } catch {
+    return undefined;
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // Ignore close errors on readonly handle.
+    }
+  }
 }

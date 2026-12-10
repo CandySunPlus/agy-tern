@@ -69,6 +69,20 @@ describe('official information reports', () => {
       { group: 'Gemini Models', limit: 'Five Hour Limit Remaining', remaining: '82%', reset: '2026-11-21 05:48 WIB' },
       { group: 'Gemini 4 Argon', limit: 'Gemini 4 Argon Weekly Limit', remaining: '100%', reset: '2026-11-28 01:08 WIB' },
     ]);
+
+    // agy 1.5.28 emits an empty 4th column when a 100% pool has no active cooldown timer.
+    const agy1528Piped = [
+      'Gemini Models\tWeekly Limit Remaining\t91%\t2026-12-16T13:04:12Z',
+      'Gemini Models\tFive Hour Limit Remaining\t93%\t2026-12-10T22:12:19Z',
+      'Claude and GPT models\tWeekly Limit Remaining\t100%\t',
+      'Claude and GPT models\tFive Hour Limit Remaining\t100%\t',
+    ].join('\n');
+    expect(parseQuotaReport(agy1528Piped)).toEqual([
+      { group: 'Gemini Models', limit: 'Weekly Limit Remaining', remaining: '91%', reset: '2026-12-16T13:04:12Z' },
+      { group: 'Gemini Models', limit: 'Five Hour Limit Remaining', remaining: '93%', reset: '2026-12-10T22:12:19Z' },
+      { group: 'Claude and GPT models', limit: 'Weekly Limit Remaining', remaining: '100%', reset: '' },
+      { group: 'Claude and GPT models', limit: 'Five Hour Limit Remaining', remaining: '100%', reset: '' },
+    ]);
   });
 
   test('detects advertised direct CLI subcommands from agy help and prefers direct usage/changelog execution', async () => {

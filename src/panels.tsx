@@ -46,6 +46,7 @@ import {
   formatPathLabel,
   formatQuotaResetCountdown,
   formatQuotaResetDisplay,
+  formatQuotaWindowLabel,
   parseAutoCompactOverride,
   searchTranscript,
   searchTranscriptCached,
@@ -142,6 +143,7 @@ export type Panel =
   | { kind: 'templates' }
   | { kind: 'template-save' }
   | { kind: 'mcp-add' }
+  | { kind: 'mcp-auth'; name: string; target: string }
   | { kind: 'plugin-install' }
   | { kind: 'plugin-import' }
   | { kind: 'context' }
@@ -1348,6 +1350,8 @@ function renderMcpPicker(ctx: PanelRenderContext): JSX.Element {
   const canToggle = !!highlighted && !ctx.extLoading;
   const targetEnabled = highlighted?.status !== 'enabled';
   const canRemove = canToggle && !highlighted?.pluginName;
+  const canSetToken = !!highlighted && !highlighted.pluginName && highlighted.type === 'http'
+    && /^https?:\/\//i.test(highlighted.target) && !ctx.extLoading;
   const canAuthenticate = !!highlighted?.supportsAuth && !ctx.extLoading &&
     Boolean(ctx.onAuthenticateMcp || ctx.onOpenOfficialAgyCommand || ctx.onHandoffOfficialAgy);
   const toggleSelectedServer = (target: McpServerEntry): void => {
@@ -1374,7 +1378,8 @@ function renderMcpPicker(ctx: PanelRenderContext): JSX.Element {
     actions={[
       { id: 'refresh', label: 'Refresh', disabled: ctx.extLoading ? (true as const) : undefined },
       ...(ctx.onReloadMcpSession ? [{ id: 'reload', label: 'Restart MCP', disabled: ctx.extLoading || ctx.busy ? (true as const) : undefined }] : []),
-      ...(canAuthenticate ? [{ id: 'authenticate', label: highlighted?.authHint === 'ready' ? 'Manage auth / Sign out' : 'Authenticate' }] : []),
+      ...(canSetToken ? [{ id: 'set-token', label: 'Set Bearer token' }] : []),
+      ...(canAuthenticate ? [{ id: 'authenticate', label: highlighted?.authHint === 'ready' ? 'OAuth in agy' : 'OAuth login (agy)' }] : []),
       { id: 'add', label: 'Add', disabled: ctx.extLoading ? (true as const) : undefined },
       ...(canRemove ? [{ id: 'remove', label: 'Remove' }] : []),
       { id: 'close', label: 'Close', keys: ['esc'] },
@@ -1394,6 +1399,10 @@ function renderMcpPicker(ctx: PanelRenderContext): JSX.Element {
       },
       refresh: () => ctx.onLoadExtensions('mcp'),
       reload: () => ctx.onReloadMcpSession?.(),
+      'set-token': () => {
+        if (!highlighted || !canSetToken) return;
+        ctx.onOpenPanel({ kind: 'mcp-auth', name: highlighted.name, target: highlighted.target });
+      },
       authenticate: () => {
         if (!highlighted) return;
         if (ctx.onAuthenticateMcp) ctx.onAuthenticateMcp(highlighted);
@@ -2258,24 +2267,33 @@ function formatConfigDetail(option: SessionConfigOption | undefined, fallback: s
 function renderQuotaTable(quotaSummary: QuotaSummary, rowPrefix: string): JSX.Element {
   return <table cols={[
     { id: 'group', head: 'Model group', grow: 1, priority: 4 },
-    { id: 'limit', head: 'Limit', priority: 2 },
-    { id: 'meter', head: 'Quota bar', priority: 3 },
+    { id: 'limit', head: 'Window', priority: 4 },
+    { id: 'meter', head: 'Quota bar', priority: 4 },
     { id: 'remaining', head: 'Left', align: 'end', mono: true, priority: 4 },
-    { id: 'reset', head: 'Reset', mono: true, priority: 4 },
-  ]} rows={quotaSummary.rows.map((row, index) => ({
-    id: `${rowPrefix}-${index}`,
-    cells: {
-      group: row.group,
-      limit: row.limit,
-      meter: { meter: {
-        value: row.fraction,
-        tone: row.fraction <= 0.15 ? 'error' : row.fraction <= 0.35 ? 'warning' : 'success',
-      } },
-      remaining: row.remaining,
-      reset: formatQuotaResetDisplay(row.reset),
-    },
-    title: `${row.group}: ${row.limit}, ${row.remaining} remaining, resets ${formatQuotaResetDisplay(row.reset)}`,
-  }))} />;
+    { id: 'reset', head: 'Reset', mono: true, priority: 3 },
+  ]} rows={quotaSummary.rows.map((row, index) => {
+    const windowLabel = formatQuotaWindowLabel(row.limit);
+    const resetLabel = row.reset.trim()
+      ? (formatQuotaResetCountdown(row.reset) ?? formatQuotaResetDisplay(row.reset))
+      : 'Full';
+    return {
+      id: `${rowPrefix}-${index}`,
+      cells: {
+        group: row.group,
+        limit: { badge: {
+          text: windowLabel,
+          tone: windowLabel === '5h limit' ? 'accent' : windowLabel === 'Weekly limit' ? 'info' : 'neutral',
+        } },
+        meter: { meter: {
+          value: row.fraction,
+          tone: row.fraction <= 0.15 ? 'error' : row.fraction <= 0.35 ? 'warning' : 'success',
+        } },
+        remaining: row.remaining,
+        reset: resetLabel,
+      },
+      title: `${row.group} (${windowLabel}): ${row.remaining} remaining${row.reset.trim() ? `, resets ${formatQuotaResetDisplay(row.reset)}` : ', full (no active reset timer)'}`,
+    };
+  })} />;
 }
 
 /** Render the detailed account, active session, context window, and quota table view inside /usage. */
@@ -2321,7 +2339,7 @@ function renderUsageDetails(
       <kv items={[
         { k: 'Subscription tier', v: tierLabel },
         ...(tier?.upgradeUri ? [{ k: 'Upgrade URL', v: tier.upgradeUri }] : []),
-        { k: 'Account identity', v: 'Official agy shared auth (email not exposed by ACP)' },
+        { k: 'Account identity', v: ctx.officialLoginStatus ? ctx.officialLoginStatus.summary : 'Official agy shared auth (email not exposed by ACP)' },
         { k: 'Sign-in method', v: authMethodLabel },
         { k: 'ACP runtime', v: `${ctx.options.executable ?? 'agy'} acp --sandbox (${connectionState})` },
       ]} />
@@ -3364,6 +3382,7 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
     : currentPanel.kind === 'rename' ? 'Local conversation name'
     : currentPanel.kind === 'template-save' ? 'Save prompt template'
     : currentPanel.kind === 'mcp-add' ? 'Add MCP server'
+    : currentPanel.kind === 'mcp-auth' ? `Set Bearer token: ${currentPanel.name}`
     : currentPanel.kind === 'plugin-install' ? 'Install Antigravity plugin'
     : currentPanel.kind === 'plugin-import' ? 'Import plugins'
     : currentPanel.kind === 'worktree-new' ? 'Create git worktree & launch agy-tern'
@@ -3408,17 +3427,22 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
               {quotaSummary && <meter style="ring" size="md"
                 value={quotaSummary.tightest.fraction}
                 label={quotaSummary.tightest.remaining}
-                total={quotaSummary.tightest.group} />}
+                total={`${quotaSummary.tightest.group} (${formatQuotaWindowLabel(quotaSummary.tightest.limit)})`} />}
             </row>}
             {(() => {
               const soonestReset = quotaSummary ? selectSoonestQuotaReset(quotaSummary) : undefined;
-              const tightestReset = quotaSummary ? formatQuotaResetCountdown(quotaSummary.tightest.reset) : undefined;
+              const tightestWindow = quotaSummary ? formatQuotaWindowLabel(quotaSummary.tightest.limit) : undefined;
+              const tightestReset = quotaSummary && quotaSummary.tightest.reset.trim()
+                ? (formatQuotaResetCountdown(quotaSummary.tightest.reset) ?? quotaSummary.tightest.reset)
+                : undefined;
+              const soonestWindow = soonestReset ? formatQuotaWindowLabel(soonestReset.row.limit) : undefined;
+              const hasActiveReset = Boolean(soonestReset && soonestReset.row.reset.trim());
               return <stats items={[
                 {
                   label: 'Tightest quota',
                   value: quotaSummary ? quotaSummary.tightest.remaining : (ctx.reportLoading ? 'Loading' : 'Unavailable'),
                   sub: quotaSummary
-                    ? `${quotaSummary.tightest.group} · resets ${tightestReset ?? quotaSummary.tightest.reset}${ctx.metadata.tier ? ` · ${ctx.metadata.tier.name}` : ''}`
+                    ? `${quotaSummary.tightest.group} · ${tightestWindow}${tightestReset ? ` · resets ${tightestReset}` : ' · full'}${ctx.metadata.tier ? ` · ${ctx.metadata.tier.name}` : ''}`
                     : (ctx.metadata.tier ? `${ctx.metadata.tier.name} · Official CLI /usage` : 'From official CLI /usage'),
                   tone: quotaSummary
                     ? (quotaSummary.tightest.fraction <= 0.15 ? 'error' : quotaSummary.tightest.fraction <= 0.35 ? 'warning' : 'success')
@@ -3426,13 +3450,17 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
                 },
                 {
                   label: 'Next reset',
-                  value: soonestReset
+                  value: hasActiveReset && soonestReset
                     ? (soonestReset.countdown ?? soonestReset.row.reset)
-                    : (ctx.reportLoading ? 'Loading' : 'Unavailable'),
-                  sub: soonestReset
-                    ? `${soonestReset.row.reset} · ${soonestReset.row.group}`
-                    : 'Parsed from /usage',
-                  tone: soonestReset ? 'info' : 'muted',
+                    : quotaSummary
+                      ? 'Full (100%)'
+                      : (ctx.reportLoading ? 'Loading' : 'Unavailable'),
+                  sub: hasActiveReset && soonestReset
+                    ? `${soonestReset.row.group} · ${soonestWindow} · ${soonestReset.row.reset}`
+                    : quotaSummary
+                      ? 'No active cooldown window'
+                      : 'Parsed from /usage',
+                  tone: hasActiveReset ? 'info' : quotaSummary ? 'success' : 'muted',
                 },
                 {
                   label: 'Session context',
@@ -3525,6 +3553,14 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
       {currentPanel.kind === 'rename' && <text wrap="word">Local to agy-tern; does not rename the conversation in Antigravity. Up to 160 characters. Leave empty to use agy’s title.</text>}
       {currentPanel.kind === 'template-save' && <text wrap="word">Enter a short template name (e.g. review-diff). Saved locally per workspace in your XDG state directory.</text>}
       {currentPanel.kind === 'mcp-add' && <text wrap="word">Syntax: [--type stdio|http] [--env KEY=VAL] [--header "K: V"] &lt;name&gt; &lt;commandOrUrl&gt; [args...]. Executed via `agy mcp add`.</text>}
+      {currentPanel.kind === 'mcp-auth' && <col gap="xs">
+        <kv items={[
+          { k: 'MCP server', v: currentPanel.name },
+          { k: 'Endpoint', v: currentPanel.target },
+          { k: 'Method', v: 'agy mcp add --type http --header "Authorization: Bearer <token>"' },
+        ]} />
+        <text wrap="word">Paste an API token or Bearer key directly here. agy-tern passes it straight to official `agy mcp add` and does not store tokens locally. Restart MCP afterwards to reconnect.</text>
+      </col>}
       {currentPanel.kind === 'plugin-install' && <text wrap="word">Enter a local plugin directory path or `plugin@marketplace` identifier. Executed via `agy plugin install`.</text>}
       {currentPanel.kind === 'plugin-import' && <text wrap="word">Enter `claude`, `gemini`, or a local plugin directory to import. Executed via `agy plugin import`.</text>}
       {currentPanel.kind === 'worktree-new' && <text wrap="word">Enter a branch name (e.g. feat/parallel-tests). Creates a sibling checkout beside this repository and launches a parallel agy-tern session in Tern.</text>}
@@ -3537,6 +3573,7 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
       {currentPanel.kind !== 'permissions' && currentPanel.kind !== 'account' && currentPanel.kind !== 'account-switch' && currentPanel.kind !== 'confirm' && <input key="query"
         aria={currentPanel.kind === 'rename' ? 'Local conversation name' : currentPanel.kind === 'template-save' ? 'Template name'
           : currentPanel.kind === 'mcp-add' ? 'MCP server command'
+          : currentPanel.kind === 'mcp-auth' ? 'API token or Bearer value'
           : currentPanel.kind === 'plugin-install' ? 'Plugin target'
           : currentPanel.kind === 'plugin-import' ? 'Plugin import source'
           : currentPanel.kind === 'worktree-new' ? 'Git branch name'
@@ -3545,6 +3582,7 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
         placeholder={currentPanel.kind === 'rename' ? 'Conversation name (local)'
           : currentPanel.kind === 'template-save' ? 'e.g. audit-security'
           : currentPanel.kind === 'mcp-add' ? 'e.g. --env GITHUB_TOKEN=xxx gh npx -y @modelcontextprotocol/server-github'
+          : currentPanel.kind === 'mcp-auth' ? 'Paste API token (optional "Bearer " prefix is stripped automatically)'
           : currentPanel.kind === 'plugin-install' ? 'e.g. /path/to/plugin or gdrive@antigravity-plugins-official'
           : currentPanel.kind === 'plugin-import' ? 'e.g. claude or gemini'
           : currentPanel.kind === 'worktree-new' ? 'e.g. feat/refactor-api'

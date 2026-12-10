@@ -672,19 +672,33 @@ export function formatQuotaResetCountdown(reset: string, now = Date.now()): stri
   return `in ${mins}m`;
 }
 
-/** Format a reset cell showing countdown plus original timestamp when parseable. */
-export function formatQuotaResetDisplay(reset: string, now = Date.now()): string {
-  const countdown = formatQuotaResetCountdown(reset, now);
-  return countdown ? `${reset} (${countdown})` : reset;
+/** Normalize verbose official quota window labels into concise, scannable tags (`5h limit`, `Weekly limit`). */
+export function formatQuotaWindowLabel(limit: string): string {
+  const clean = limit.trim();
+  if (!clean) return 'Limit';
+  if (/five[\s-]?hour|\b5[\s-]?h(?:our)?\b/i.test(clean)) return '5h limit';
+  if (/weekly|\b7[\s-]?d(?:ay)?\b/i.test(clean)) return 'Weekly limit';
+  if (/daily|\b24[\s-]?h(?:our)?\b/i.test(clean)) return 'Daily limit';
+  if (/monthly|\b30[\s-]?d(?:ay)?\b/i.test(clean)) return 'Monthly limit';
+  return clean.replace(/\s+remaining$/i, '').trim() || clean;
 }
 
-/** Find the soonest upcoming quota reset (preferring non-100% depleted pools when present). */
+/** Format a reset cell showing countdown plus original timestamp when parseable. */
+export function formatQuotaResetDisplay(reset: string, now = Date.now()): string {
+  const trimmed = reset.trim();
+  if (!trimmed) return 'Full';
+  const countdown = formatQuotaResetCountdown(trimmed, now);
+  return countdown ? `${trimmed} (${countdown})` : trimmed;
+}
+
+/** Find the soonest upcoming quota reset (preferring non-100% depleted pools with an active reset timer). */
 export function selectSoonestQuotaReset(
   summary: QuotaSummary,
   now = Date.now(),
 ): { row: QuotaMeterRow; countdown?: string; targetMs?: number } {
-  const activeDepleted = summary.rows.filter(row => row.fraction < 1);
-  const pool = activeDepleted.length ? activeDepleted : summary.rows;
+  const withReset = summary.rows.filter(row => row.reset.trim().length > 0);
+  const activeDepleted = withReset.filter(row => row.fraction < 1);
+  const pool = activeDepleted.length ? activeDepleted : (withReset.length ? withReset : summary.rows);
   let best = pool[0]!;
   let bestMs = parseQuotaResetTimestamp(best.reset);
   for (let i = 1; i < pool.length; i++) {
@@ -1616,7 +1630,7 @@ export function extractErrorActionUrls(text: string, limit = 3): ErrorActionUrl[
 }
 
 const BACKEND_ERROR_REPLY_RE =
-  /^\s*(?:\u26a0\uFE0F?|Warning:|Error:)\s*(?:(?:NOT_FOUND|RESOURCE_EXHAUSTED|UNAVAILABLE|INTERNAL|DEADLINE_EXCEEDED|PERMISSION_DENIED|UNAUTHENTICATED|INVALID_ARGUMENT|FAILED_PRECONDITION|ABORTED)\b|(?:[A-Z][A-Z0-9_]{2,}\s*)?\(code\s+[45]\d{2}\)|Requested entity was not found\b|(?:Account|Verification|Eligibility)[^\n]*(?:verif|eligib|required))/i;
+  /^\s*(?:\u26a0\uFE0F?|Warning:|Error:)\s*(?:(?:NOT_FOUND|RESOURCE_EXHAUSTED|UNAVAILABLE|INTERNAL|DEADLINE_EXCEEDED|PERMISSION_DENIED|UNAUTHENTICATED|INVALID_ARGUMENT|FAILED_PRECONDITION|ABORTED)\b|(?:[A-Z][A-Z0-9_]{2,}\s*)?\(code\s+[45]\d{2}\)|Requested entity was not found\b|Verification Required\b|Individual quota reached\b|(?:Account|Verification|Eligibility)[^\n]*(?:verif|eligib|required))/i;
 const WARNING_BANNER_SIGNAL_RE =
   /^\s*\u26a0\uFE0F?\s*[^\n]*(?:code\s+[45]\d{2}|verif(?:y|ication)|eligib|quota|rate limit|unavailab|not found)/i;
 

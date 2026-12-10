@@ -7,7 +7,7 @@ import { basename, join, resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { connect, type DiffHunk, type EditEvent, type JSX, type Renderable, type SendEvent, type Session, type Surface, type Tone } from '@stencil-hq/tern';
 import type { AuthMethodTerminal, SessionConfigOption, SessionInfo } from '@agentclientprotocol/sdk';
-import { connectAgent } from './agent';
+import { connectAgent, readAcpLogDiagnostics } from './agent';
 import {
   buildOrchestratorChoices,
   discoverAgyHooks,
@@ -59,6 +59,7 @@ import {
   parseMcpAddCommand,
   readOfficialLoginStatus,
   removeMcpServer,
+  setMcpBearerToken,
   setMcpServerEnabled,
   setPluginEnabled,
   startRemoteControl,
@@ -79,6 +80,7 @@ import {
   listAvailableBrainSessionIds,
   PromptHistoryStore,
   readOfficialBrainTranscript,
+  readOfficialConversationSummaries,
   readSessionPreview,
   selectRicherTranscript,
   TranscriptStore,
@@ -382,6 +384,9 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   let sessionIndexing: { done: number; total: number } | undefined;
   let sessionSearchToken = 0;
   let connectionStage: ConnectionStage | undefined;
+  let startupDetailHint = '';
+  let acpValidationInfo: { url: string; message?: string } | undefined;
+  let announcedStartupValidationUrl = '';
   let connectStartedAt: number | undefined;
   let startupSyncingConfig = false;
   const composerDockedSessions = new Set<string>();
@@ -1385,7 +1390,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     if (current.kind === 'task-inspect') return { kind: 'tasks' };
     if (current.kind === 'confirm') return current.returnTo;
     if (current.kind === 'template-save') return { kind: 'templates' };
-    if (current.kind === 'mcp-add') return { kind: 'mcp' };
+    if (current.kind === 'mcp-add' || current.kind === 'mcp-auth') return { kind: 'mcp' };
     if (current.kind === 'plugin-install' || current.kind === 'plugin-import') return { kind: 'plugins' };
     if (current.kind === 'worktree-new') return { kind: 'worktrees' };
     if (current.kind === 'account-switch') return { kind: 'account' };
@@ -1583,11 +1588,68 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     });
   }
 
+  const canUseOfficialSummaryDb = !options.executable || /^agy(?:\.(?:exe|cmd|bat))?$/i.test(basename(options.executable));
+
+  function hydrateLocalSessionNames(rows: readonly SessionInfo[]): void {
+    const missingNameIds = rows
+      .map(row => row.sessionId)
+      .filter(id => !localNames.has(id));
+    if (!missingNameIds.length) return;
+    void names.getMany(missingNameIds).then(foundNames => {
+      let changed = false;
+      for (const [sid, found] of foundNames) {
+        if (found) changed = true;
+        localNames.set(sid, found);
+      }
+      if (changed && !quitting && panel?.kind === 'sessions') scheduleRender();
+    }).catch(() => {});
+  }
+
+  function loadSessionsFromLocalIndex(silent: boolean, allWorkspaces: boolean): boolean {
+    if (!canUseOfficialSummaryDb) return false;
+    const allRows = readOfficialConversationSummaries({ cwd: options.cwd, allWorkspaces: true, limit: 400 });
+    if (!allRows) return false;
+    const workspaceRows = readOfficialConversationSummaries({ cwd: options.cwd, allWorkspaces: false, limit: 250 }) ?? [];
+    const toSessionInfo = (row: (typeof allRows)[number]): SessionInfo => ({
+      sessionId: row.sessionId,
+      cwd: row.cwd,
+      ...(row.title ? { title: row.title } : {}),
+      ...(row.updatedAt ? { updatedAt: row.updatedAt } : {}),
+    });
+    const nextAll = allRows.map(toSessionInfo);
+    const nextWorkspace = workspaceRows.map(toSessionInfo);
+    for (const row of nextAll) sessionInfo.set(row.sessionId, row);
+    for (const row of nextWorkspace) sessionInfo.set(row.sessionId, row);
+    allListedSessions = nextAll;
+    allNextSessionsCursor = undefined;
+    allSessionsLoadedAt = Date.now();
+    allSessionsLoading = false;
+    listedSessions = nextWorkspace;
+    nextSessionsCursor = undefined;
+    sessionsLoadedAt = Date.now();
+    sessionsLoading = false;
+    if (!silent) {
+      panelError = '';
+      panelSelection = 0;
+    }
+    hydrateLocalSessionNames(allWorkspaces ? nextAll : nextWorkspace);
+    if (!quitting && panel?.kind === 'sessions') {
+      warmSessionSearchIndex(allWorkspaces ? nextAll : nextWorkspace);
+      render();
+    }
+    return true;
+  }
+
   function loadSessions(append = false, silent = false, allWorkspaces = false): void {
     const active = agent;
+    if (!append && loadSessionsFromLocalIndex(silent, allWorkspaces)) {
+      return;
+    }
     if (!active?.capabilities.listSessions || disconnected || quitting) return;
+    // Never run two ACP session/list scans concurrently: agy acp runs N+1 GetConversationDetail across all sessions.
+    const anyInFlight = sessionsPrefetchInFlight ?? allSessionsPrefetchInFlight;
     const inFlight = allWorkspaces ? allSessionsPrefetchInFlight : sessionsPrefetchInFlight;
-    if (inFlight && !append) {
+    if ((inFlight || anyInFlight) && !append) {
       if (!silent) {
         if (allWorkspaces) allSessionsLoading = true;
         else sessionsLoading = true;
@@ -1602,41 +1664,26 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const task = (async () => {
       let cursor = append ? (allWorkspaces ? allNextSessionsCursor : nextSessionsCursor) : undefined;
       const rows = new Map((append ? (allWorkspaces ? allListedSessions : listedSessions) : []).map(row => [row.sessionId, row]));
-      const maxPages = append ? 1 : 2;
-      for (let page = 0; page < maxPages; page++) {
-        const response = await active.listSessions(cursor, allWorkspaces ? { allWorkspaces: true } : undefined);
-        if (quitting) return;
-        for (const row of response.sessions) {
-          rows.set(row.sessionId, row);
-          sessionInfo.set(row.sessionId, row);
-        }
-        const merged = [...rows.values()];
-        cursor = response.nextCursor ?? undefined;
-        if (allWorkspaces) {
-          allListedSessions = merged;
-          allNextSessionsCursor = cursor;
-          allSessionsLoadedAt = Date.now();
-        } else {
-          listedSessions = merged;
-          nextSessionsCursor = cursor;
-          sessionsLoadedAt = Date.now();
-        }
-        if (page === 0 && !append) panelSelection = 0;
-        if (!quitting && panel?.kind === 'sessions') render();
-        const missingNameIds = response.sessions
-          .map(row => row.sessionId)
-          .filter(id => !localNames.has(id));
-        if (missingNameIds.length) {
-          const foundNames = await names.getMany(missingNameIds);
-          let changed = false;
-          for (const [sid, found] of foundNames) {
-            if (found) changed = true;
-            localNames.set(sid, found);
-          }
-          if (changed && !quitting && panel?.kind === 'sessions') scheduleRender();
-        }
-        if (!cursor) break;
+      const response = await active.listSessions(cursor, allWorkspaces ? { allWorkspaces: true } : undefined);
+      if (quitting) return;
+      for (const row of response.sessions) {
+        rows.set(row.sessionId, row);
+        sessionInfo.set(row.sessionId, row);
       }
+      const merged = [...rows.values()];
+      cursor = response.nextCursor ?? undefined;
+      if (allWorkspaces) {
+        allListedSessions = merged;
+        allNextSessionsCursor = cursor;
+        allSessionsLoadedAt = Date.now();
+      } else {
+        listedSessions = merged;
+        nextSessionsCursor = cursor;
+        sessionsLoadedAt = Date.now();
+      }
+      if (!append) panelSelection = 0;
+      if (!quitting && panel?.kind === 'sessions') render();
+      hydrateLocalSessionNames(response.sessions);
       if (!quitting && panel?.kind === 'sessions') {
         warmSessionSearchIndex(allWorkspaces ? allListedSessions : listedSessions);
       }
@@ -1725,6 +1772,25 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         pickerSelected = spec.name;
         openPanel({ kind: 'mcp' });
         showToast(`Added MCP server ${spec.name}`, 'Applies to new agy sessions');
+      }
+    });
+  }
+
+  function runSetMcpBearerToken(name: string, target: string, rawToken: string): void {
+    const tokenValue = rawToken.trim();
+    if (!tokenValue) {
+      panelError = 'Paste a non-empty API token or Bearer value.';
+      render();
+      return;
+    }
+    panelDraft = { text: '', cursor: 0 };
+    runExtAction(async reqSignal => {
+      await setMcpBearerToken({ ...options, signal }, name, target, tokenValue, reqSignal);
+      mcpServers = await listMcpServers({ ...options, signal }, reqSignal);
+      if (!quitting) {
+        pickerSelected = name;
+        openPanel({ kind: 'mcp' });
+        showToast(`Updated Bearer auth for ${name}`, 'Use Restart MCP to apply to this session');
       }
     });
   }
@@ -2707,12 +2773,35 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       case 'spawning': return 'Starting agy process (1/4)';
       case 'initializing': return 'Checking ACP & account auth (2/4)';
       case 'opening_session':
+        if (startupDetailHint) return `Opening workspace session (3/4 · ${startupDetailHint})`;
         return connectStartedAt !== undefined && Date.now() - connectStartedAt >= 5_000
           ? 'Opening workspace session (3/4 · starting MCP servers)'
           : 'Opening workspace session (3/4)';
       case 'syncing_config': return 'Syncing model & mode (4/4)';
       default: return phase || 'Connecting to Antigravity';
     }
+  }
+
+  function refreshAcpVerificationInfo(emitNoticeIfNew = false): void {
+    const activePid = agent?.pid;
+    if (!activePid || (!canUseOfficialSummaryDb && !options.logFile)) return;
+    void readAcpLogDiagnostics(activePid, options.logFile).then(diag => {
+      if (quitting || !diag?.validationUrl) return;
+      const changed = acpValidationInfo?.url !== diag.validationUrl || acpValidationInfo?.message !== diag.validationMessage;
+      acpValidationInfo = { url: diag.validationUrl, ...(diag.validationMessage ? { message: diag.validationMessage } : {}) };
+      if (emitNoticeIfNew && announcedStartupValidationUrl !== diag.validationUrl) {
+        announcedStartupValidationUrl = diag.validationUrl;
+        const msg = diag.validationMessage || 'Your current account requires verification to continue.';
+        stateManager.getConversation().notice(
+          `Account verification required: ${msg}\nVerification link: ${diag.validationUrl}`,
+          true,
+          false,
+        );
+        render();
+      } else if (changed) {
+        render();
+      }
+    }).catch(() => {});
   }
 
   function startConfigSync(
@@ -3186,7 +3275,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     autocompleteDismissed = true;
     render();
     const needsCustomFocus = next.kind === 'rename' || next.kind === 'template-save' ||
-      next.kind === 'mcp-add' || next.kind === 'plugin-install' || next.kind === 'plugin-import' ||
+      next.kind === 'mcp-add' || next.kind === 'mcp-auth' || next.kind === 'plugin-install' || next.kind === 'plugin-import' ||
       next.kind === 'worktree-new' || next.kind === 'add-dir' ||
       (next.kind === 'config' && metadata.configOptions.find(candidate => candidate.id === next.id)?.type === 'boolean');
     const isPickerPanel = next.kind === 'commands' || next.kind === 'config' || next.kind === 'sessions' ||
@@ -3832,6 +3921,11 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         });
       }
       activeConv.finishTurn(Date.now(), !completedNormally);
+      const lastAgentEntry = [...activeConv.entries].reverse().find(entry => entry.type === 'message' && entry.role === 'agent');
+      if (lastAgentEntry?.type === 'message' && isBackendErrorReply(lastAgentEntry.text)
+        && /verif(?:y|ication)|eligib|ineligib|permission_denied|403/i.test(lastAgentEntry.text)) {
+        refreshAcpVerificationInfo(false);
+      }
       if (activeConv === stateManager.getConversation()) {
         void persistActiveTranscript();
         const activeSid = stateManager.activeSessionId;
@@ -4261,6 +4355,17 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       return [
         { label: 'Add MCP server', detail: 'Runs `agy mcp add` using official CLI syntax.',
           disabled: !panelDraft.text.trim() || extLoading, choose: () => runAddMcp(panelDraft.text) },
+        { label: 'Cancel', detail: 'Return to MCP servers.', choose: () => openPanel({ kind: 'mcp' }) },
+      ];
+    }
+    if (panel.kind === 'mcp-auth') {
+      const { name, target } = panel;
+      return [
+        { label: 'Save Bearer token', detail: `Runs official \`agy mcp add --type http --header\` for ${name}.`,
+          disabled: !panelDraft.text.trim() || extLoading,
+          choose: () => runSetMcpBearerToken(name, target, panelDraft.text) },
+        { label: 'OAuth in agy (split)', detail: 'Use interactive browser OAuth inside official agy /mcp instead.',
+          choose: () => openOfficialAgyCommand('/mcp', name, 'mcp') },
         { label: 'Cancel', detail: 'Return to MCP servers.', choose: () => openPanel({ kind: 'mcp' }) },
       ];
     }
@@ -4882,6 +4987,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       canRetry: !!(st.lastPrompt || st.lastImages.length) && !busy && !!agent && !disconnected && !permission,
       canReconnect: disconnected && !agentConnecting && !authBusy && !busy,
       canSwitchAccount: loginAvailable && !busy && !authBusy,
+      verificationUrl: acpValidationInfo?.url,
       pathExists,
       getBlob: blobForImage,
       onInspect: openInspect,
@@ -4993,7 +5099,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           : entry.type === 'tool' ? String(st.toolFoldOverrides.get(entry.id) ?? '') : '';
       const errorKey = (entry.type === 'notice' && entry.error)
         || (entry.type === 'message' && entry.role === 'agent' && isBackendErrorReply(entry.text))
-        ? `${Number(entryCallbacks.canRetry)}${Number(entryCallbacks.canReconnect)}${Number(entryCallbacks.canSwitchAccount)}` : '';
+        ? `${Number(entryCallbacks.canRetry)}${Number(entryCallbacks.canReconnect)}${Number(entryCallbacks.canSwitchAccount)}:${acpValidationInfo?.url ?? ''}` : '';
       const stableAgeMs = entry.type === 'thought' || entry.type === 'tool'
         ? rc.stableAge(entry.id, entry.startedAt)
         : 0;
@@ -5751,6 +5857,9 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       disconnected = false;
       connectStartedAt = Date.now();
       connectionStage = 'spawning';
+      startupDetailHint = '';
+      acpValidationInfo = undefined;
+      announcedStartupValidationUrl = '';
       phase = resumeId ? 'Reconnecting to Antigravity' : 'Connecting to Antigravity';
       render();
       let slowStartupHintTimer: ReturnType<typeof setTimeout> | undefined;
@@ -5773,6 +5882,13 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             clearSlowStartupHint();
           }
           render();
+        },
+        startupHint(hint) {
+          if (quitting || !agentConnecting) return;
+          if (startupDetailHint !== hint) {
+            startupDetailHint = hint;
+            render();
+          }
         },
         authentication(next) {
           if (!quitting) { authentication = next; authenticationKnown = true; render(); }
@@ -5939,7 +6055,9 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         if (quitting) { await connected.close(); return; }
         agent = connected;
         agentConnecting = false;
+        startupDetailHint = '';
         process.exitCode = undefined;
+        refreshAcpVerificationInfo(true);
         metadata = connected.metadata;
         if (stateManager.activeSessionId !== connected.sessionId) {
           stateManager.switchSession(connected.sessionId);
@@ -5963,10 +6081,17 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             stateManager.getConversation().notice(`Failed to open conversation ${targetId}: ${err instanceof Error ? err.message : String(err)}`, true);
           }
           void startConfigSync(connected, !resumeId, true);
-        } else if (!resumeId && launch?.continueLast && connected.capabilities.listSessions) {
+        } else if (!resumeId && launch?.continueLast && (connected.capabilities.listSessions || canUseOfficialSummaryDb)) {
           try {
-            const list = await connected.listSessions();
-            const sorted = [...list.sessions].sort((a, b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0));
+            const localRows = canUseOfficialSummaryDb
+              ? readOfficialConversationSummaries({ cwd: options.cwd, allWorkspaces: false, limit: 10 })
+              : undefined;
+            const candidates = localRows && localRows.length > 0
+              ? localRows
+              : (connected.capabilities.listSessions ? (await connected.listSessions()).sessions : []);
+            const sorted = [...candidates]
+              .filter(row => row.sessionId !== connected.sessionId)
+              .sort((a, b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0));
             const latest = sorted[0];
             if (latest && latest.sessionId !== connected.sessionId) {
               if (connected.capabilities.loadSession || (connected.capabilities.resumeSession && connected.resumeSession)) {

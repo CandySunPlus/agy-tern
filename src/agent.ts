@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { isAbsolute, resolve } from 'node:path';
+import { open, readdir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { buildSpawnSpec } from './platform';
 import type { Readable, Writable } from 'node:stream';
@@ -55,6 +57,146 @@ const LIST_SESSIONS_TIMEOUT_MS = 60_000;
 const SHUTDOWN_GRACE_MS = 500;
 const TERMINATE_TIMEOUT_MS = 1_000;
 const AUTH_HELP = 'Authenticate with the official CLI using `agy acp --login` or interactive `agy`, then try again.';
+const MAX_ACP_LOG_TAIL_BYTES = 96 * 1024;
+
+export interface AcpLogDiagnostics {
+  readonly validationUrl?: string;
+  readonly validationMessage?: string;
+  readonly slowMcpServers?: readonly string[];
+  readonly slowMcpElapsed?: string;
+  readonly startupHint?: string;
+}
+
+function isSafeGoogleVerificationUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'accounts.google.com' || host.endsWith('.google.com') || host.endsWith('.googleapis.com');
+  } catch {
+    return false;
+  }
+}
+
+/** Extract non-secret verification URLs and slow-MCP startup hints from an official `agy acp` log tail. */
+export function parseAcpLogDiagnostics(logText: string): AcpLogDiagnostics {
+  if (!logText) return {};
+  const tail = logText.length > MAX_ACP_LOG_TAIL_BYTES ? logText.slice(-MAX_ACP_LOG_TAIL_BYTES) : logText;
+
+  let validationUrl: string | undefined;
+  for (const match of tail.matchAll(/"validation_url"\s*:\s*"(https:\/\/[^"\\\s]+)"/gi)) {
+    const candidate = match[1]?.trim();
+    if (candidate && isSafeGoogleVerificationUrl(candidate)) {
+      validationUrl = candidate;
+    }
+  }
+
+  let validationMessage: string | undefined;
+  for (const match of tail.matchAll(/"validation_error_message"\s*:\s*"([^"\\\r\n]+)"/gi)) {
+    const candidate = match[1]?.trim();
+    if (candidate) validationMessage = candidate;
+  }
+  if (!validationMessage) {
+    for (const match of tail.matchAll(/Account ineligible:\s*([^\r\n]+)/gi)) {
+      const candidate = match[1]?.trim();
+      if (candidate) validationMessage = candidate;
+    }
+  }
+
+  let slowMcpServers: string[] | undefined;
+  let slowMcpElapsed: string | undefined;
+  for (const match of tail.matchAll(/MCP:\s+\d+\s+server\(s\)\s+still connecting after\s+(\d+s):\s*([^\r\n]+)/gi)) {
+    const elapsed = match[1]?.trim();
+    const servers = (match[2] ?? '')
+      .split(',')
+      .map(name => name.trim())
+      .filter(Boolean);
+    if (servers.length) {
+      slowMcpServers = servers;
+      slowMcpElapsed = elapsed;
+    }
+  }
+
+  const sessionStarted = /Starting conversation update stream/i.test(tail);
+  let startupHint: string | undefined;
+  if (slowMcpServers?.length) {
+    startupHint = `waiting on slow MCP: ${slowMcpServers.join(', ')}${slowMcpElapsed ? ` (${slowMcpElapsed})` : ''}`;
+  } else if (validationUrl && !sessionStarted) {
+    startupHint = 'account verification required';
+  } else if (!sessionStarted && /AICode request for fetch_config failed/i.test(tail)) {
+    startupHint = 'falling back to CCPA config endpoint';
+  } else if (!sessionStarted && /initialized server successfully/i.test(tail)) {
+    startupHint = 'authenticating & starting MCP servers';
+  }
+
+  return {
+    ...(validationUrl ? { validationUrl } : {}),
+    ...(validationMessage ? { validationMessage } : {}),
+    ...(slowMcpServers?.length ? { slowMcpServers } : {}),
+    ...(slowMcpElapsed ? { slowMcpElapsed } : {}),
+    ...(startupHint ? { startupHint } : {}),
+  };
+}
+
+/** Locate the active `agy acp` server log file for a specific spawned PID. */
+export async function findAcpServerLogPath(
+  pid: number | undefined,
+  explicitLogFile?: string,
+  appDataDir?: string,
+): Promise<string | undefined> {
+  if (explicitLogFile) {
+    try {
+      const info = await stat(explicitLogFile);
+      if (info.isFile()) return explicitLogFile;
+    } catch {
+      // Fall through to PID log lookup.
+    }
+  }
+  if (!pid || !Number.isInteger(pid) || pid <= 0) return undefined;
+  const logDir = join(appDataDir ?? join(homedir(), '.gemini', 'antigravity-cli'), 'log');
+  try {
+    const entries = await readdir(logDir);
+    const suffix = `-${pid}.log`;
+    const matches = entries
+      .filter(name => name.startsWith('acp-server-') && name.endsWith(suffix))
+      .sort();
+    const latest = matches.at(-1);
+    return latest ? join(logDir, latest) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Read bounded tail diagnostics (verification URL and slow MCP hints) for an active `agy acp` process. */
+export async function readAcpLogDiagnostics(
+  pid: number | undefined,
+  explicitLogFile?: string,
+  appDataDir?: string,
+): Promise<AcpLogDiagnostics | undefined> {
+  const logPath = await findAcpServerLogPath(pid, explicitLogFile, appDataDir);
+  if (!logPath) return undefined;
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(logPath, 'r');
+    const info = await handle.stat();
+    const size = info.size;
+    if (size <= 0) return {};
+    const toRead = Math.min(size, MAX_ACP_LOG_TAIL_BYTES);
+    const start = Math.max(0, size - toRead);
+    const buffer = Buffer.alloc(toRead);
+    const { bytesRead } = await handle.read(buffer, 0, toRead, start);
+    if (bytesRead <= 0) return {};
+    return parseAcpLogDiagnostics(buffer.subarray(0, bytesRead).toString('utf8'));
+  } catch {
+    return undefined;
+  } finally {
+    try {
+      await handle?.close();
+    } catch {
+      // Ignore close errors.
+    }
+  }
+}
 
 interface PendingSession {
   targetId?: string;
@@ -647,14 +789,27 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
     if (text) diagnostic(text);
   });
 
+  let latestSlowMcpServers: readonly string[] | undefined;
+  let lastEmittedStartupHint = '';
+  const canPollOfficialLog = Boolean(options.logFile) || !options.executable || /^agy(?:\.(?:exe|cmd|bat))?$/i.test(basename(options.executable));
+  let startupDiagPoller: ReturnType<typeof setInterval> | undefined;
+  const stopStartupDiagPoller = (): void => {
+    if (startupDiagPoller) {
+      clearInterval(startupDiagPoller);
+      startupDiagPoller = undefined;
+    }
+  };
   const startupTimer = setTimeout(() => {
     const secs = Math.round(startupTimeoutMs / 1_000);
+    const slowDetail = latestSlowMcpServers?.length
+      ? ` Slow MCP servers still connecting: ${latestSlowMcpServers.join(', ')}. Disable unused MCPs via /mcp.`
+      : '';
     const stageDetail = currentStartupStage === 'opening_session'
-      ? 'opening session (MCP servers or workspace initialization may be slow)'
+      ? `opening session (MCP servers or workspace initialization may be slow).${slowDetail}`
       : currentStartupStage === 'initializing'
-        ? 'ACP initialize handshake'
-        : 'spawning agy process';
-    disconnect(new Error(`Antigravity ACP startup timed out after ${secs}s during ${stageDetail}.`));
+        ? 'ACP initialize handshake.'
+        : 'spawning agy process.';
+    disconnect(new Error(`Antigravity ACP startup timed out after ${secs}s during ${stageDetail}`));
   }, startupTimeoutMs);
   options.signal?.addEventListener('abort', onAbort, { once: true });
   if (options.signal?.aborted) onAbort();
@@ -781,6 +936,19 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
       : {};
     currentStartupStage = 'opening_session';
     events.connectionStage?.('opening_session');
+    if (canPollOfficialLog && child.pid) {
+      startupDiagPoller = setInterval(() => {
+        if (closing || failure || exited) return;
+        void readAcpLogDiagnostics(child.pid, options.logFile).then(diag => {
+          if (!diag || closing || failure || exited) return;
+          if (diag.slowMcpServers?.length) latestSlowMcpServers = diag.slowMcpServers;
+          if (diag.startupHint && diag.startupHint !== lastEmittedStartupHint) {
+            lastEmittedStartupHint = diag.startupHint;
+            events.startupHint?.(diag.startupHint);
+          }
+        }).catch(() => {});
+      }, 2_500);
+    }
     const session = await connection.agent.request(methods.agent.session.new, {
       cwd,
       mcpServers: [],
@@ -798,6 +966,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
     throw error;
   } finally {
     clearTimeout(startupTimer);
+    stopStartupDiagPoller();
   }
 
   const agentConnection = connection;

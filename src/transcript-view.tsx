@@ -598,6 +598,7 @@ export interface EntryCallbacks {
   canRetry: boolean;
   canReconnect: boolean;
   canSwitchAccount: boolean;
+  verificationUrl?: string;
   pathExists?(targetPath: string): boolean;
   getBlob(key: string, data: string, mimeType: string): string | undefined;
   onInspect(title: string, target: InspectTarget, subtitle?: string): void;
@@ -654,7 +655,14 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
         ? extractMarkdownImagePaths(displayText, callbacks.cwd, checkPathExists)
         : [];
       const backendError = entry.role === 'agent' && !streaming && !!displayText && isBackendErrorReply(displayText);
-      const backendErrorLinks = backendError ? extractErrorActionUrls(displayText, 2) : [];
+      const parsedErrorLinks = backendError ? extractErrorActionUrls(displayText, 2) : [];
+      const needsFallbackVerificationLink = backendError
+        && parsedErrorLinks.length === 0
+        && Boolean(callbacks.verificationUrl)
+        && /verif(?:y|ication)|eligib|ineligib|permission_denied|403/i.test(displayText);
+      const backendErrorLinks = needsFallbackVerificationLink && callbacks.verificationUrl
+        ? [{ url: callbacks.verificationUrl, label: 'Open verification link' }]
+        : parsedErrorLinks;
       const backendErrorUrlSet = backendErrorLinks.length ? new Set(backendErrorLinks.map(link => link.url)) : undefined;
       const actionableUrls = entry.role === 'agent' && !streaming && entry.text
         ? extractActionableUrls(entry.text).filter(link => !backendErrorUrlSet?.has(link.url))

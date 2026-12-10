@@ -140,13 +140,17 @@ export interface QuotaRow {
 function splitQuotaLine(line: string): string[] | undefined {
   if (line.includes('\t')) {
     const cells = line.split('\t').map(cell => cell.trim());
-    return cells.length === 4 ? cells : undefined;
+    if (cells.length === 4) return cells;
+    if (cells.length === 3) return [...cells, ''];
+    return undefined;
   }
-  const spaceCols = line.trim().split(/\s{2,}/).map(cell => cell.trim());
+  const trimmed = line.trim();
+  const spaceCols = trimmed.split(/\s{2,}/).map(cell => cell.trim());
   if (spaceCols.length === 4) return spaceCols;
-  const match = /^(.+?)\s{2,}(.+?)\s+(\d+(?:\.\d+)?%)\s+(.+)$/.exec(line.trim());
+  if (spaceCols.length === 3) return [...spaceCols, ''];
+  const match = /^(.+?)\s{2,}(.+?)\s+(\d+(?:\.\d+)?%)(?:\s+(.+))?$/.exec(trimmed);
   if (!match) return undefined;
-  return [match[1]!.trim(), match[2]!.trim(), match[3]!.trim(), match[4]!.trim()];
+  return [match[1]!.trim(), match[2]!.trim(), match[3]!.trim(), (match[4] ?? '').trim()];
 }
 
 export function parseQuotaReport(text: string): QuotaRow[] | undefined {
@@ -157,8 +161,9 @@ export function parseQuotaReport(text: string): QuotaRow[] | undefined {
   for (const line of lines) {
     const cells = splitQuotaLine(line);
     if (!cells) return undefined;
-    const [group, limit, remaining, reset] = cells;
-    if (!group || !limit || !reset || !/^\d+(?:\.\d+)?%$/.test(remaining!) || Number(remaining!.slice(0, -1)) > 100) {
+    const [group, limit, remaining, rawReset] = cells;
+    const reset = (rawReset ?? '').trim();
+    if (!group || !limit || !/^\d+(?:\.\d+)?%$/.test(remaining!) || Number(remaining!.slice(0, -1)) > 100) {
       return undefined;
     }
     rows.push({ group, limit, remaining: remaining!, reset });

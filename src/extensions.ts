@@ -574,6 +574,39 @@ export async function removeMcpServer(options: AgentOptions, name: string, signa
   await runCliSubcommand(options, ['mcp', 'remove', target], signal);
 }
 
+/** Normalize and validate an API token/Bearer value for `agy mcp add --header`. */
+export function buildMcpBearerAuthArgs(name: string, url: string, rawToken: string): string[] {
+  const safeName = validateExtensionName('MCP server', name);
+  const cleanUrl = url.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(cleanUrl);
+  } catch {
+    throw new Error('Invalid MCP server URL.');
+  }
+  const isLocal = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '::1';
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLocal)) {
+    throw new Error('Bearer token auth only supports https:// or localhost http:// MCP URLs.');
+  }
+  const stripped = rawToken.trim().replace(/^bearer\s+/i, '').trim();
+  if (!stripped || /[\0-\u001f\u007f]/.test(stripped)) {
+    throw new Error('Enter a valid API token or Bearer value (single line, no control characters).');
+  }
+  return ['mcp', 'add', '--type', 'http', '--header', `Authorization: Bearer ${stripped}`, safeName, cleanUrl];
+}
+
+/** Update an HTTP MCP server with a Bearer Authorization header via official `agy mcp add`. */
+export async function setMcpBearerToken(
+  options: AgentOptions,
+  name: string,
+  url: string,
+  rawToken: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const args = buildMcpBearerAuthArgs(name, url, rawToken);
+  await runCliSubcommand(options, args, signal);
+}
+
 /** Parse JSON output produced by `agy plugin validate --json`. */
 export function parsePluginValidationJson(raw: string): PluginValidationReport {
   const text = stripVTControlCharacters(raw).trim();

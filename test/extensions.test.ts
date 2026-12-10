@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   addMcpServer,
   buildBtwPrintArgs,
+  buildMcpBearerAuthArgs,
   cleanConversations,
   compactConversations,
   discoverPluginMcpServers,
@@ -313,5 +314,28 @@ describe('official agy extension parsers and runners', () => {
       '-p=--why does this start with dashes?',
     ]);
     expect(() => buildBtwPrintArgs('   ')).toThrow('Side question cannot be empty.');
+
+    expect(buildMcpBearerAuthArgs('hackmd', 'https://mcp.hackmd.io/', 'Bearer secret-token-123')).toEqual([
+      'mcp',
+      'add',
+      '--type',
+      'http',
+      '--header',
+      'Authorization: Bearer secret-token-123',
+      'hackmd',
+      'https://mcp.hackmd.io/',
+    ]);
+    expect(buildMcpBearerAuthArgs('localmcp', 'http://localhost:8080/mcp', 'raw-key')).toEqual([
+      'mcp',
+      'add',
+      '--type',
+      'http',
+      '--header',
+      'Authorization: Bearer raw-key',
+      'localmcp',
+      'http://localhost:8080/mcp',
+    ]);
+    expect(() => buildMcpBearerAuthArgs('hackmd', 'http://evil.example/mcp', 'tok')).toThrow('https://');
+    expect(() => buildMcpBearerAuthArgs('hackmd', 'https://mcp.hackmd.io/', 'bad\ntoken')).toThrow('valid API token');
   });
 });

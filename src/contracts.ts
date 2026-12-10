@@ -73,6 +73,7 @@ export interface AgentEvents {
   diagnostic(text: string): void;
   disconnected(message: string): void;
   connectionStage?(stage: ConnectionStage): void;
+  startupHint?(hint: string): void;
   metadata?(metadata: AgentMetadata): void;
   authentication?(authentication: AgentAuthentication): void;
   sessionChanged?(sessionId: string): void;

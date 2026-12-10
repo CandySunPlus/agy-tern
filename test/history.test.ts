@@ -1,11 +1,14 @@
+import { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   listAvailableBrainSessionIds,
   PromptHistoryStore,
   readOfficialBrainTranscript,
+  readOfficialConversationSummaries,
   readSessionPreview,
   selectRicherTranscript,
   TranscriptStore,
@@ -182,5 +185,47 @@ describe('local transcript store & official brain log reader', () => {
     const merged = await term2.append('from-terminal-2');
     expect(merged.slice(-2)).toEqual(['from-terminal-1', 'from-terminal-2']);
     expect((await historyStore.load()).slice(-2)).toEqual(['from-terminal-1', 'from-terminal-2']);
+  });
+
+  test('reads fast local conversation_summaries.db index with workspace filter and subagent exclusion', async () => {
+    const appData = await tempDir();
+    const wsA = await tempDir();
+    const wsB = await tempDir();
+    expect(readOfficialConversationSummaries({ cwd: wsA, appDataDir: appData })).toBeUndefined();
+
+    const db = new Database(join(appData, 'conversation_summaries.db'));
+    db.run(`CREATE TABLE conversation_summaries (
+      conversation_id TEXT PRIMARY KEY,
+      title TEXT NOT NULL DEFAULT '',
+      step_count INTEGER NOT NULL DEFAULT 0,
+      last_modified_time DATETIME NOT NULL,
+      workspace_uris TEXT NOT NULL,
+      parent_conversation_id TEXT NOT NULL DEFAULT ''
+    )`);
+    db.run(
+      'INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?)',
+      ['sess-a', 'Workspace A Chat', 42, '2026-12-10 17:13:21.714227029+00:00', JSON.stringify([pathToFileURL(wsA).href]), ''],
+    );
+    db.run(
+      'INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?)',
+      ['sess-b', 'Workspace B Chat', 12, '2026-12-10 16:00:00+00:00', JSON.stringify([pathToFileURL(wsB).href]), ''],
+    );
+    db.run(
+      'INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?)',
+      ['child-subagent', 'Subagent Run', 5, '2026-12-10 17:15:00+00:00', JSON.stringify([pathToFileURL(wsA).href]), 'sess-a'],
+    );
+    db.close();
+
+    const wsOnly = readOfficialConversationSummaries({ cwd: wsA, allWorkspaces: false, appDataDir: appData });
+    expect(wsOnly).toHaveLength(1);
+    expect(wsOnly?.[0]).toMatchObject({
+      sessionId: 'sess-a',
+      title: 'Workspace A Chat',
+      stepCount: 42,
+      updatedAt: '2026-12-10T17:13:21.714Z',
+    });
+
+    const allRows = readOfficialConversationSummaries({ cwd: wsA, allWorkspaces: true, appDataDir: appData });
+    expect(allRows?.map(r => r.sessionId)).toEqual(['sess-a', 'sess-b']);
   });
 });

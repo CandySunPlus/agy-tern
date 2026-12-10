@@ -1160,5 +1160,73 @@ describe('panel renderers & transcript view helpers', () => {
     expect(backendErrJson).toContain('Recovery actions');
     expect(backendErrJson).toContain('Retry');
     expect(backendErrJson).toContain('Switch model');
+
+    // Short two-word Verification Required reply surfaces fallback verification URL from ACP log.
+    const verifReplyNode = Entry({
+      entry: {
+        type: 'message',
+        id: 'agent-err-verif',
+        role: 'agent',
+        text: '\u26a0 Verification Required',
+      },
+      continued: false,
+      streaming: false,
+      recent: true,
+      callbacks: {
+        cwd: process.cwd(),
+        prefs: DEFAULT_PREFS,
+        now: 1000,
+        working: false,
+        agentStatus: '',
+        thoughtFoldOverrides: new Map(),
+        toolFoldOverrides: new Map(),
+        canRetry: true,
+        canReconnect: false,
+        canSwitchAccount: true,
+        verificationUrl: 'https://accounts.google.com/v3/signin/continue?plt=sample',
+        getBlob: () => undefined,
+        onInspect: () => {},
+        onToggleThought: () => {},
+        onToggleTool: () => {},
+        onRetry: () => {},
+        onReconnect: () => {},
+        onSwitchModel: () => {},
+        onSwitchAccount: () => {},
+        onOpenAccount: () => {},
+        onOpenChanges: () => {},
+        onAttachPath: () => {},
+        onExport: () => {},
+        onCopy: () => {},
+        onResend: () => {},
+        onOpenExternalUrl: url => openedUrls.push(url),
+      },
+    });
+    const verifReplyJson = JSON.stringify(verifReplyNode);
+    expect(verifReplyJson).toContain('Open verification link');
+    expect(verifReplyJson).toContain('Copy link');
+
+    // /usage renders 5h limit & Weekly limit badges + progress meters even when 100% rows omit reset timestamps.
+    const usageCtx = baseContext({ kind: 'report', report: 'usage' });
+    usageCtx.reportText = [
+      'Gemini Models\tWeekly Limit Remaining\t91%\t2026-12-16T13:04:12Z',
+      'Gemini Models\tFive Hour Limit Remaining\t93%\t2026-12-10T22:12:19Z',
+      'Claude and GPT models\tWeekly Limit Remaining\t100%\t',
+      'Claude and GPT models\tFive Hour Limit Remaining\t100%\t',
+    ].join('\n');
+    const usageJson = JSON.stringify(renderActivePanel(usageCtx));
+    expect(usageJson).toContain('5h limit');
+    expect(usageJson).toContain('Weekly limit');
+    expect(usageJson).toContain('91%');
+    expect(usageJson).toContain('Full');
+
+    // /mcp shows inline Set Bearer token action for HTTP user servers and clear OAuth label.
+    const mcpAuthCtx = baseContext({ kind: 'mcp' });
+    mcpAuthCtx.mcpServers = [
+      { name: 'hackmd', type: 'http', status: 'enabled', target: 'https://mcp.hackmd.io/', supportsAuth: true, authHint: 'auth-needed' },
+    ];
+    mcpAuthCtx.onAuthenticateMcp = () => {};
+    const mcpAuthJson = JSON.stringify(renderActivePanel(mcpAuthCtx));
+    expect(mcpAuthJson).toContain('Set Bearer token');
+    expect(mcpAuthJson).toContain('OAuth login (agy)');
   });
 });

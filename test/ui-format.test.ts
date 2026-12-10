@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { RequestError } from '@agentclientprotocol/sdk';
-import { explainError, extractErrorDataSummary } from '../src/agent';
+import { explainError, extractErrorDataSummary, parseAcpLogDiagnostics } from '../src/agent';
 import {
   buildUnifiedDiffHunks,
   clipDiffHunks,
@@ -25,6 +25,7 @@ import {
   formatPlanSummary,
   formatQuotaResetCountdown,
   formatQuotaResetDisplay,
+  formatQuotaWindowLabel,
   formatTranscriptJson,
   formatTranscriptMarkdown,
   isBackendErrorReply,
@@ -539,10 +540,31 @@ describe('ui formatting helpers', () => {
   test('detects upstream Antigravity backend error replies without flagging normal prose', () => {
     expect(isBackendErrorReply('\u26a0 NOT_FOUND (code 404): Requested entity was not found.')).toBe(true);
     expect(isBackendErrorReply('\u26a0 RESOURCE_EXHAUSTED (code 429): Quota exceeded.')).toBe(true);
+    expect(isBackendErrorReply('\u26a0 Verification Required')).toBe(true);
+    expect(isBackendErrorReply('\u26a0 Individual quota reached. Resets in 26m17s.')).toBe(true);
     expect(isBackendErrorReply('\u26a0 Account needs verification: https://myaccount.google.com/age-verification')).toBe(true);
     expect(isBackendErrorReply('Warning: UNAVAILABLE (code 503): Try again later.')).toBe(true);
     expect(isBackendErrorReply('Warning: do not commit .env files to git.')).toBe(false);
     expect(isBackendErrorReply('The HTTP 404 Not Found error usually means the route is missing.')).toBe(false);
     expect(isBackendErrorReply('')).toBe(false);
+
+    expect(formatQuotaWindowLabel('Five Hour Limit Remaining')).toBe('5h limit');
+    expect(formatQuotaWindowLabel('Weekly Limit Remaining')).toBe('Weekly limit');
+    expect(formatQuotaResetDisplay('')).toBe('Full');
+
+    const logDiag = parseAcpLogDiagnostics([
+      'I1211 00:05:28.795 server.go:5101] initialized server successfully in 137ms',
+      '  "validation_error_message": "Verify your account to continue.",',
+      '  "validation_url": "https://accounts.google.com/v3/signin/continue?plt=abc123&flowName=GlifWebSignIn",',
+      'I1211 00:05:58.702 mcp_manager.go:1013] MCP: 2 server(s) still connecting after 30s: google-workspace, rea',
+    ].join('\n'));
+    expect(logDiag.validationUrl).toBe('https://accounts.google.com/v3/signin/continue?plt=abc123&flowName=GlifWebSignIn');
+    expect(logDiag.validationMessage).toBe('Verify your account to continue.');
+    expect(logDiag.slowMcpServers).toEqual(['google-workspace', 'rea']);
+    expect(logDiag.startupHint).toContain('google-workspace, rea');
+
+    // Rejects non-Google validation URLs safely.
+    const unsafeDiag = parseAcpLogDiagnostics('"validation_url": "https://phishing.example/login"');
+    expect(unsafeDiag.validationUrl).toBeUndefined();
   });
 });
