@@ -2,6 +2,26 @@
 
 All notable changes to `agy-tern` are documented in this file.
 
+## [3.1.5] - 2026-12-10
+
+### Added
+- **Full Session History Loader (`Load full history`)**:
+  - Added on-demand full transcript loading in `readOfficialBrainTranscript(..., { full: true })` (up to 128 MB without the 80-entry fast-resume tail cap) and preserved truncation signals across cache and brain transcript merges in [src/history.ts](src/history.ts) and [src/session-state.ts](src/session-state.ts).
+  - Placed `Load full history` directly in the top transcript history bar alongside `Load 50 more` / `Show all` with ACP `session/load` fallback and busy-state guards ([src/ui.tsx](src/ui.tsx), [src/transcript-view.tsx](src/transcript-view.tsx)).
+- **Official `agy 1.5.28` Command Parity (`/mcp`, `/plugin`, `/account`, `/permissions`, `/hooks`)**:
+  - `/mcp` now discovers both user and plugin-provided MCP servers (e.g., `figma_figma`), reads cached non-secret tool counts, infers non-secret HTTP/SSE auth hints, and adds `Plugins` tab, `Restart MCP`, and `Authenticate` / `Manage auth / Sign out` actions opening official `agy` in a Tern split ([src/extensions.ts](src/extensions.ts), [src/picker-nav.ts](src/picker-nav.ts), [src/panels.tsx](src/panels.tsx)).
+  - `/plugin` adds a `Discover` tab backed by cached official/partner marketplace catalogs with 1-click `Install`, plus `Manage MCP` and `Sign in / Add account` shortcuts.
+  - `/account` shows the active signed-in Google identity via `agy login --status`; `/permissions` and `/hooks` add direct split actions for official allow/deny rules and hook management.
+- **Verification Links & Upstream Error Recovery Controls**:
+  - `explainError` in [src/agent.ts](src/agent.ts) now extracts non-secret details and `https://` verification/eligibility/auth links from ACP `RequestError.data` and stderr while redacting secret fields.
+  - `Request failed` cards, ACP URL elicitation overlays, and upstream warning-banner agent replies (such as `NOT_FOUND (code 404): Requested entity was not found.`) now expose clickable `Open verification link` / `Open in browser`, `Copy link`, `Retry`, `Switch model`, and `Account` controls ([src/ui-format.ts](src/ui-format.ts), [src/transcript-view.tsx](src/transcript-view.tsx), [src/panels.tsx](src/panels.tsx)).
+
+### Fixed
+- **`/btw` Side-Question Execution**:
+  - Fixed Go flag parsing (`-p=<question>` via `buildBtwPrintArgs`) so `--disable-slash-commands` is no longer swallowed as the prompt, fixed `openPanel()` aborting `btwAbort` before spawning `agy`, and added ANSI stripping with live streaming ([src/extensions.ts](src/extensions.ts), [src/ui.tsx](src/ui.tsx)).
+- **MCP Helper Daemon Process Classification**:
+  - Expanded `isMcpHelperCommand` in [src/task-monitor.ts](src/task-monitor.ts) so long-running MCP helper binaries and subcommands (`figcraft-cli mcp`, `zapfast-mcp`, `uvx workspace-mcp`) stay categorized as `mcp` instead of appearing in the session `Waiting output` bar with a `Kill PID` button.
+
 ## [3.1.4] - 2026-12-07
 
 ### Added
