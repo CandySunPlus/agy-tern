@@ -26,12 +26,14 @@ import {
   clipDiffHunks,
   clipInlinePreview,
   extractActionableUrls,
+  extractErrorActionUrls,
   extractMarkdownImagePaths,
   extractPluginCards,
   extractToolImagePaths,
   extractToolInlineImages,
   extractToolOutputText,
   formatPathLabel,
+  isBackendErrorReply,
   splitMarkdownSegments,
   stripPluginCardTags,
   summarizeThoughtTopic,
@@ -651,8 +653,11 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
       const mdImagePaths = entry.role === 'agent' && !streaming && displayText
         ? extractMarkdownImagePaths(displayText, callbacks.cwd, checkPathExists)
         : [];
+      const backendError = entry.role === 'agent' && !streaming && !!displayText && isBackendErrorReply(displayText);
+      const backendErrorLinks = backendError ? extractErrorActionUrls(displayText, 2) : [];
+      const backendErrorUrlSet = backendErrorLinks.length ? new Set(backendErrorLinks.map(link => link.url)) : undefined;
       const actionableUrls = entry.role === 'agent' && !streaming && entry.text
-        ? extractActionableUrls(entry.text)
+        ? extractActionableUrls(entry.text).filter(link => !backendErrorUrlSet?.has(link.url))
         : [];
       const localhostUrls = entry.role === 'agent' && !streaming && displayText
         ? extractLocalhostUrls(displayText)
@@ -738,6 +743,22 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
                 </col>)}
             </col>
             : <md stream={streaming} max={{ w: callbacks.proseMaxW ?? '80ch' }}>{displayText}</md>)}
+        {backendError && <buttons key="backend-error-recovery" variant="toolbar" label="Recovery actions">
+          {backendErrorLinks.map((link, idx) => callbacks.onOpenExternalUrl ? (
+            <button key={`be-url-${idx}`} size="sm" variant={idx === 0 ? 'primary' : 'quiet'} icon="globe"
+              onClick={() => callbacks.onOpenExternalUrl?.(link.url)}>{link.label}</button>
+          ) : null)}
+          {backendErrorLinks[0] && <button size="sm" variant="quiet" icon="copy"
+            onClick={() => callbacks.onCopy(backendErrorLinks[0]!.url)}>Copy link</button>}
+          {callbacks.canRetry && <button size="sm" variant={backendErrorLinks.length ? 'default' : 'primary'} icon="repeat"
+            onClick={callbacks.onRetry}>Retry</button>}
+          {callbacks.canReconnect && <button size="sm" variant="quiet" icon="repeat"
+            onClick={callbacks.onReconnect}>Reconnect ACP</button>}
+          <button size="sm" variant="quiet" icon="model" onClick={callbacks.onSwitchModel}>Switch model</button>
+          {callbacks.canSwitchAccount && <button size="sm" variant="quiet" icon="user"
+            onClick={callbacks.onSwitchAccount}>Switch account</button>}
+          <button size="sm" variant="quiet" icon="info" onClick={callbacks.onOpenAccount}>Account</button>
+        </buttons>}
         {pluginCards.length > 0 && <col key="plugin-cards" gap="xs">
           {pluginCards.map(card => {
             const installed = callbacks.pluginsList?.find(p => p.name.toLowerCase() === card.catalogId.toLowerCase());
@@ -1046,9 +1067,16 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
     }
     case 'notice':
       if (entry.error) {
+        const errorLinks = extractErrorActionUrls(entry.text, 2);
         return <card key={entry.id} tone="error" icon="x-circle" head="Request failed">
           <text wrap="word">{entry.text}</text>
           <buttons variant="toolbar" label="Recovery actions">
+            {errorLinks.map((link, idx) => callbacks.onOpenExternalUrl ? (
+              <button key={`err-url-${idx}`} size="sm" variant={idx === 0 ? 'primary' : 'quiet'} icon="globe"
+                onClick={() => callbacks.onOpenExternalUrl?.(link.url)}>{link.label}</button>
+            ) : null)}
+            {errorLinks[0] && <button size="sm" variant="quiet" icon="copy"
+              onClick={() => callbacks.onCopy(errorLinks[0]!.url)}>Copy link</button>}
             {callbacks.canReconnect && <button size="sm" icon="repeat" onClick={callbacks.onReconnect}>Reconnect ACP</button>}
             {entry.retryable && callbacks.canRetry && <button size="sm" icon="repeat" onClick={callbacks.onRetry}>Retry</button>}
             <button variant="quiet" size="sm" icon="model" onClick={callbacks.onSwitchModel}>Switch model</button>
@@ -1061,7 +1089,7 @@ export function Entry({ entry, continued, streaming, recent, turnNumber, callbac
         return <row key={entry.id} justify="between" align="center" gap="sm" wrap>
           <rule variant="note" icon="info" label={entry.text} />
           <button size="sm" variant="quiet" icon="history" onClick={callbacks.onLoadDeeperHistory}>
-            Load older brain log
+            Load full history
           </button>
         </row>;
       }

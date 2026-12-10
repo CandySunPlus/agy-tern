@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { connect, type DiffHunk, type EditEvent, type JSX, type Renderable, type SendEvent, type Session, type Surface, type Tone } from '@stencil-hq/tern';
 import type { AuthMethodTerminal, SessionConfigOption, SessionInfo } from '@agentclientprotocol/sdk';
 import { connectAgent } from './agent';
@@ -45,15 +46,18 @@ import { Conversation, type ToolStep, type TranscriptEntry } from './model';
 import { commandCatalog, commandQuery, configLabel, configValues, filterCommands, modelOption, resolveCommand, type Command } from './commands';
 import {
   addMcpServer,
+  buildBtwPrintArgs,
   compactConversations,
   getRemoteControlStatus,
   importPlugins,
   installPlugin,
   listAgents,
   listConversationsStorage,
+  listDiscoverPlugins,
   listMcpServers,
   listPlugins,
   parseMcpAddCommand,
+  readOfficialLoginStatus,
   removeMcpServer,
   setMcpServerEnabled,
   setPluginEnabled,
@@ -62,7 +66,9 @@ import {
   uninstallPlugin,
   validatePlugin,
   type AgentEntry,
+  type DiscoverPluginEntry,
   type McpServerEntry,
+  type OfficialLoginStatus,
   type PluginEntry,
   type PluginValidationReport,
   type RemoteControlStatus,
@@ -174,6 +180,7 @@ import {
   formatPlanSummary,
   formatTranscriptJson,
   formatTranscriptMarkdown,
+  isBackendErrorReply,
   parseUnifiedGitDiff,
   searchTranscript,
   searchTranscriptCached,
@@ -187,6 +194,7 @@ import {
   filterAgentsList,
   filterArtifactsList,
   filterCommandsForTab,
+  filterDiscoverPlugins,
   filterFindMatches,
   filterHooksList,
   filterMcpServers,
@@ -243,7 +251,7 @@ import {
   WorkingHudRow,
 } from './ui-dock';
 import { countActiveSubagents, groupTranscriptEntries } from './subagents';
-import { registerHangupHandler, shouldDropToShellOnQuit, unregisterHangupHandler } from './platform';
+import { buildSpawnSpec, registerHangupHandler, shouldDropToShellOnQuit, unregisterHangupHandler } from './platform';
 import { WorkspaceProfilesStore, type WorkspaceProfile } from './workspace-profiles';
 
 export interface ChatLaunchState {
@@ -469,6 +477,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   const gitDiffCache = new Map<string, { status: 'loading' | 'ready'; hunks: DiffHunk[]; error?: string }>();
   let mcpServers: McpServerEntry[] = [];
   let pluginsList: PluginEntry[] = [];
+  let discoverPlugins: DiscoverPluginEntry[] = [];
+  let officialLoginStatus: OfficialLoginStatus | undefined;
   let agentsList: AgentEntry[] = [];
   let skillsList: AgySkillEntry[] = [];
   let hooksList: AgyHookEntry[] = [];
@@ -1039,31 +1049,49 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     showToast(`Turn ${nextIdx + 1}/${userEntries.length}`);
   }
 
-  async function loadDeeperBrainHistory(): Promise<void> {
+  async function loadFullSessionHistory(): Promise<void> {
     const targetId = stateManager.activeSessionId;
     if (!targetId || quitting || busy) return;
-    const brain = await readOfficialBrainTranscript(targetId, { maxEntries: 400, maxReadBytes: 8_000_000 });
-    if (quitting || stateManager.activeSessionId !== targetId) return;
-    if (!brain || !brain.entries.length) {
-      showToast('No older brain log entries found');
-      return;
-    }
-    const conv = stateManager.getConversation();
-    conv.restoreEntries([
-      ...brain.entries,
-      {
-        type: 'notice',
-        id: `history-restored-${Date.now()}`,
-        text: brain.truncated
-          ? `Showing latest ${brain.entries.length} entries from official session log.`
-          : `Loaded full ${brain.entries.length} entries from official session log.`,
-        error: false,
-      },
-    ]);
-    const st = stateManager.getActive();
-    st.historyVisibleCount = Math.max(st.historyVisibleCount, brain.entries.length + 10);
+    const targetState = stateManager.getActive();
+    if (targetState.loadingFullHistory) return;
+    targetState.loadingFullHistory = true;
     render();
-    showToast(`Loaded ${brain.entries.length} history entries`);
+    try {
+      const brain = await readOfficialBrainTranscript(targetId, { full: true });
+      if (quitting || busy || stateManager.activeSessionId !== targetId) return;
+      const conv = stateManager.getConversation();
+      const currentNonNotice = conv.entries.filter(entry => entry.type !== 'notice').length;
+      if (brain && brain.entries.length > currentNonNotice) {
+        conv.restoreEntries(brain.entries);
+        targetState.hasOlderHistoryOnDisk = brain.truncated;
+        const total = brain.entries.length;
+        const userTurns = brain.entries.filter(entry => entry.type === 'message' && entry.role === 'user').length;
+        targetState.historyVisibleCount = total <= 250
+          ? total
+          : Math.max(targetState.historyVisibleCount, 120);
+        showToast(
+          `Loaded full history (${total} entries${userTurns > 0 ? ` · ${userTurns} turns` : ''})`,
+        );
+        return;
+      }
+      if (agent?.capabilities.loadSession && !disconnected) {
+        const token = beginHistoryReplay(targetId, 'load');
+        try {
+          await agent.loadSession(targetId);
+          targetState.hasOlderHistoryOnDisk = false;
+          settleHistoryReplay(token, targetId, undefined, 'load');
+          showToast('Reloading full session from Antigravity...');
+          return;
+        } catch {
+          clearReplayState();
+        }
+      }
+      targetState.hasOlderHistoryOnDisk = false;
+      showToast('All available history is already loaded');
+    } finally {
+      targetState.loadingFullHistory = false;
+      if (!quitting) render();
+    }
   }
 
   function persistActiveTranscript(): Promise<void> {
@@ -1084,7 +1112,11 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     preloadedDisk?: { entries: TranscriptEntry[]; truncated: boolean },
   ): Promise<void> {
     const currentConv = stateManager.getConversation();
-    if (quitting || stateManager.activeSessionId !== targetSessionId || hasRichConversationHistory(currentConv)) return;
+    if (quitting || stateManager.activeSessionId !== targetSessionId) return;
+    if (hasRichConversationHistory(currentConv)) {
+      if (mode === 'load') stateManager.getActive().hasOlderHistoryOnDisk = false;
+      return;
+    }
     if (fallback && hasRichConversationHistory(fallback)) {
       stateManager.replaceActiveConversation(fallback);
       render();
@@ -1098,27 +1130,22 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     );
     if (quitting || stateManager.activeSessionId !== targetSessionId || replayCoordinator.currentToken !== token) return;
     const liveConv = stateManager.getConversation();
-    if (hasRichConversationHistory(liveConv)) return;
+    if (hasRichConversationHistory(liveConv)) {
+      if (mode === 'load') stateManager.getActive().hasOlderHistoryOnDisk = false;
+      return;
+    }
     const preNoticeEntryCount = liveConv.entries.filter(entry => entry.type !== 'notice').length;
     const hadDiskEntries = Boolean(disk && disk.entries.length > preNoticeEntryCount);
     if (hadDiskEntries && disk) {
-      liveConv.restoreEntries([
-        ...disk.entries,
-        {
-          type: 'notice',
-          id: `history-restored-${Date.now()}`,
-          text: disk.truncated
-            ? `Showing latest ${disk.entries.length} entries from local session history.`
-            : 'Restored conversation history from local session log.',
-          error: false,
-          ...(disk.truncated ? { action: 'load_deeper_history' as const } : {}),
-        },
-      ]);
+      liveConv.restoreEntries(disk.entries);
+      stateManager.getActive().hasOlderHistoryOnDisk = Boolean(disk.truncated);
     } else if (!preNoticeEntryCount) {
+      stateManager.getActive().hasOlderHistoryOnDisk = false;
       liveConv.notice(mode === 'resume'
         ? 'Resumed active ACP session context without replaying earlier history. Send a message to continue.'
         : 'Antigravity loaded this session context without replaying earlier history. Send a message to continue.');
     } else {
+      stateManager.getActive().hasOlderHistoryOnDisk = false;
       liveConv.notice('Antigravity replayed partial user history; backend session context is active.');
     }
     replayCoordinator.enterFallbackWatching(token, {
@@ -1127,6 +1154,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       onLateRichReplay: entries => {
         if (quitting || stateManager.activeSessionId !== targetSessionId) return;
         stateManager.getConversation().restoreEntries(entries);
+        stateManager.getActive().hasOlderHistoryOnDisk = false;
         render();
         if (!panel) surface?.scroll('main.conversation', 'end');
       },
@@ -1642,7 +1670,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const task = kind === 'mcp'
       ? listMcpServers({ ...options, signal }, request.signal).then(rows => { mcpServers = rows; })
       : kind === 'plugins'
-        ? listPlugins({ ...options, signal }, request.signal).then(rows => { pluginsList = rows; })
+        ? listPlugins({ ...options, signal }, request.signal).then(rows => {
+          pluginsList = rows;
+          discoverPlugins = listDiscoverPlugins(new Set(rows.map(p => p.name)));
+        })
         : listAgents({ ...options, signal }, request.signal).then(rows => { agentsList = rows; });
     void task.catch(error => {
       if (!request.signal.aborted && !quitting) panelError = error instanceof Error ? error.message : String(error);
@@ -1714,7 +1745,11 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     runExtAction(async reqSignal => {
       await setPluginEnabled({ ...options, signal }, name, enable, reqSignal);
       pluginsList = await listPlugins({ ...options, signal }, reqSignal);
-      if (!quitting) showToast(`${name} ${enable ? 'enabled' : 'disabled'}`, 'Applies to new agy sessions');
+      discoverPlugins = listDiscoverPlugins(new Set(pluginsList.map(p => p.name)));
+      if (panel?.kind === 'mcp') {
+        mcpServers = await listMcpServers({ ...options, signal }, reqSignal);
+      }
+      if (!quitting) showToast(`${name} ${enable ? 'enabled' : 'disabled'}`, 'Click Restart MCP / Reload session to apply');
     });
   }
 
@@ -1761,6 +1796,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     runExtAction(async reqSignal => {
       await installPlugin({ ...options, signal }, target, reqSignal);
       pluginsList = await listPlugins({ ...options, signal }, reqSignal);
+      discoverPlugins = listDiscoverPlugins(new Set(pluginsList.map(p => p.name)));
       if (!quitting) {
         openPanel({ kind: 'plugins' });
         showToast('Installed plugin', target.trim());
@@ -1772,6 +1808,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     runExtAction(async reqSignal => {
       await uninstallPlugin({ ...options, signal }, name, reqSignal);
       pluginsList = await listPlugins({ ...options, signal }, reqSignal);
+      discoverPlugins = listDiscoverPlugins(new Set(pluginsList.map(p => p.name)));
       if (!quitting) {
         pickerSelected = pluginsList[0]?.name ?? '';
         openPanel({ kind: 'plugins' });
@@ -1784,11 +1821,21 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     runExtAction(async reqSignal => {
       const out = await importPlugins({ ...options, signal }, source, reqSignal);
       pluginsList = await listPlugins({ ...options, signal }, reqSignal);
+      discoverPlugins = listDiscoverPlugins(new Set(pluginsList.map(p => p.name)));
       if (!quitting) {
         openPanel({ kind: 'plugins' });
         showToast('Imported plugins', out.split(/\r?\n/)[0] || source.trim());
       }
     });
+  }
+
+  function refreshOfficialLoginStatus(): void {
+    void readOfficialLoginStatus({ ...options, signal }).then(status => {
+      if (!quitting && status) {
+        officialLoginStatus = status;
+        render();
+      }
+    }).catch(() => {});
   }
 
   function loadRemoteControlStatus(): void {
@@ -2111,26 +2158,48 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   function runBtwQuestion(rawQuestion: string): void {
     const question = rawQuestion.trim();
     if (!question) {
-      showToast('Usage: /btw <question>', 'Ask a quick side question without interrupting the main session');
+      closePanel();
+      stateManager.getActive().draft = { text: '/btw ', cursor: 5 };
+      render();
+      surface?.focus(DOCK_DRAFT_ID);
+      showToast('Usage: /btw <question>', 'Type a quick side question without interrupting the main session');
       return;
     }
     btwAbort?.abort();
+    btwAbort = undefined;
+    // Open the overlay BEFORE assigning btwAbort because openPanel() aborts any prior in-flight btw request.
+    openPanel({ kind: 'btw', question, answer: '', loading: true });
     const req = new AbortController();
     btwAbort = req;
-    openPanel({ kind: 'btw', question, answer: '', loading: true });
     const bin = options.executable ?? 'agy';
-    const child = spawn(bin, ['-p', '--disable-slash-commands', question], {
+    const spec = buildSpawnSpec(bin, buildBtwPrintArgs(question, { timeoutSeconds: 90 }));
+    const child = spawn(spec.command, spec.args, {
       cwd: options.cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
+      ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     });
     let stdout = '';
     let stderr = '';
+    let timedOut = false;
     child.stdout?.setEncoding('utf8');
-    child.stdout?.on('data', (chunk: string) => { stdout += chunk; });
+    child.stdout?.on('data', (chunk: string) => {
+      stdout += chunk;
+      if (btwAbort !== req || quitting) return;
+      if (panel?.kind === 'btw') {
+        const streamed = stripVTControlCharacters(stdout).trim();
+        if (streamed && streamed !== panel.answer) {
+          panel = { ...panel, answer: streamed };
+          scheduleRender();
+        }
+      }
+    });
     child.stderr?.setEncoding('utf8');
     child.stderr?.on('data', (chunk: string) => { stderr += chunk; });
-    const timer = setTimeout(() => req.abort(), 90_000);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      req.abort();
+    }, 95_000);
     req.signal.addEventListener('abort', () => {
       try { child.kill('SIGTERM'); } catch {}
     }, { once: true });
@@ -2147,15 +2216,19 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       clearTimeout(timer);
       if (btwAbort !== req || quitting) return;
       btwAbort = undefined;
-      const cleanAnswer = stdout.trim();
-      const cleanErr = stderr.trim();
+      const cleanAnswer = stripVTControlCharacters(stdout).trim();
+      const cleanErr = stripVTControlCharacters(stderr).trim();
       if (cleanAnswer) lastBtwAnswer = cleanAnswer;
       if (panel?.kind === 'btw') {
         panel = {
           ...panel,
           loading: false,
           answer: cleanAnswer,
-          ...(code !== 0 && !cleanAnswer ? { error: cleanErr || `agy -p exited with code ${code}` } : {}),
+          ...(timedOut && !cleanAnswer
+            ? { error: 'Side question timed out after 90s.' }
+            : code !== 0 && !cleanAnswer
+              ? { error: cleanErr || `agy -p exited with code ${code}` }
+              : {}),
         };
         render();
       }
@@ -2314,26 +2387,37 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     });
   }
 
-  function openOfficialAgySplit(catalogId: string, returnPanel?: 'plugins' | 'mcp'): void {
+  function openOfficialAgyCommand(
+    slashCommand: '/mcp' | '/plugin' | '/permissions' | '/hooks',
+    subject?: string,
+    returnPanel?: 'plugins' | 'mcp',
+  ): void {
     if (quitting) return;
+    const label = subject ? `${slashCommand} (${subject})` : slashCommand;
+    const hint = slashCommand === '/mcp'
+      ? `Run /mcp${subject ? ` -> select ${subject} -> Authenticate / Sign Out` : ''}, then click Restart MCP.`
+      : slashCommand === '/plugin'
+        ? `Run /plugin${subject ? ` -> select ${subject} -> Sign in` : ''}, then click Reload session.`
+        : `Run ${slashCommand} in the official agy pane to manage settings.`;
     void openOfficialAgyInTernSplit(options.cwd, {
       executable: options.executable,
       ...(workspaceProfile?.accountHint ? { accountHint: workspaceProfile.accountHint } : {}),
     }).then(res => {
       if (quitting) return;
       if (res.ok) {
-        showToast(
-          `Opened official agy in Tern split (${catalogId})`,
-          'Run /plugin to sign in or add accounts, then click Reload session.',
-        );
+        showToast(`Opened official agy in Tern split for ${label}`, hint);
         return;
       }
       if (!authBusy && !busy && !permissions.length) {
-        handoffToOfficialAgy(`Sign in to ${catalogId} in official /plugin`, returnPanel);
+        handoffToOfficialAgy(`Manage ${subject ?? slashCommand} in official ${slashCommand}`, returnPanel);
       } else {
         showToast('Could not open official agy split', res.error);
       }
     });
+  }
+
+  function openOfficialAgySplit(catalogId: string, returnPanel?: 'plugins' | 'mcp'): void {
+    openOfficialAgyCommand(returnPanel === 'mcp' ? '/mcp' : '/plugin', catalogId, returnPanel);
   }
 
   function handoffToOfficialAgy(reason: string, returnPanel?: 'plugins' | 'mcp'): void {
@@ -3122,6 +3206,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     if (next.kind === 'commits') loadCommitHistory();
     if (next.kind === 'remote-control') loadRemoteControlStatus();
     if (next.kind === 'mcp' || next.kind === 'plugins' || next.kind === 'agents') loadExtensions(next.kind);
+    if (next.kind === 'account' || next.kind === 'account-switch') refreshOfficialLoginStatus();
     if (next.kind === 'skills') refreshSkills();
     if (next.kind === 'hooks') refreshHooks();
     if (next.kind === 'artifacts') refreshArtifacts();
@@ -4151,6 +4236,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       return [
         ...(mode ? [{ label: 'Change session mode', detail: 'Choose a mode supplied by agy; not an OS sandbox guarantee.',
           value: configLabel(mode), choose: () => openPanel({ kind: 'config', id: mode.id }) }] : []),
+        { label: 'Manage allow/deny rules in official agy', detail: 'Opens official agy in a Tern split so you can edit /permissions rules directly.',
+          choose: () => openOfficialAgyCommand('/permissions', 'permission rules') },
         { label: 'Back to conversation', detail: 'Leave permission and sandbox information.', choose: closePanel },
       ];
     }
@@ -4326,6 +4413,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       sessionIndexing,
       mcpServers,
       pluginsList,
+      discoverPlugins,
+      officialLoginStatus,
       agentsList,
       templatesList,
       gitChanges,
@@ -4571,7 +4660,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       usageHeatmap,
       usageHeatmapLoading,
       onReloadMcpSession: reloadMcpSession,
-      onSignInPluginSplit: pluginName => openOfficialAgySplit(pluginName, 'plugins'),
+      onAuthenticateMcp: server => openOfficialAgyCommand('/mcp', server.name, 'mcp'),
+      onInstallDiscoverPlugin: target => runInstallPlugin(target),
+      onOpenOfficialAgyCommand: openOfficialAgyCommand,
+      onSignInPluginSplit: pluginName => openOfficialAgyCommand('/plugin', pluginName, 'plugins'),
       onHandoffOfficialAgy: handoffToOfficialAgy,
       onTriggerCompact: () => {
         closePanel();
@@ -4845,7 +4937,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         surface?.focus(DOCK_DRAFT_ID);
       },
       onLoadDeeperHistory() {
-        void loadDeeperBrainHistory();
+        void loadFullSessionHistory();
       },
       onOpenFollowUp: openFollowUpModal,
       pinnedTurnIds: st.pinnedTurnIds,
@@ -4899,7 +4991,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         : entry.type === 'compaction'
           ? String(st.thoughtFoldOverrides.get(entry.id) ?? '')
           : entry.type === 'tool' ? String(st.toolFoldOverrides.get(entry.id) ?? '') : '';
-      const errorKey = entry.type === 'notice' && entry.error
+      const errorKey = (entry.type === 'notice' && entry.error)
+        || (entry.type === 'message' && entry.role === 'agent' && isBackendErrorReply(entry.text))
         ? `${Number(entryCallbacks.canRetry)}${Number(entryCallbacks.canReconnect)}${Number(entryCallbacks.canSwitchAccount)}` : '';
       const stableAgeMs = entry.type === 'thought' || entry.type === 'tool'
         ? rc.stableAge(entry.id, entry.startedAt)
@@ -4944,11 +5037,24 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       !hasDraftActivity &&
       !composerDockedSessions.has(dockSessionKey);
     const transcriptBody = <>
-      {hiddenCount > 0 && <row key="older-history" justify="between" align="center" gap="sm" wrap>
-        <text><span s="muted">{hiddenCount} earlier {hiddenCount === 1 ? 'entry' : 'entries'} hidden for speed</span></text>
+      {(hiddenCount > 0 || st.hasOlderHistoryOnDisk) && <row key="older-history" justify="between" align="center" gap="sm" wrap>
+        <text><span s="muted">
+          {hiddenCount > 0 && st.hasOlderHistoryOnDisk
+            ? `${hiddenCount} earlier ${hiddenCount === 1 ? 'entry' : 'entries'} hidden · older history in session log`
+            : hiddenCount > 0
+              ? `${hiddenCount} earlier ${hiddenCount === 1 ? 'entry' : 'entries'} hidden for speed`
+              : `Showing latest ${totalEntries} entries · earlier turns in session log`}
+        </span></text>
         <row gap="xs">
-          <button size="sm" variant="quiet" onClick={() => { st.historyVisibleCount += 50; render(); }}>Load 50 more</button>
-          <button size="sm" variant="quiet" onClick={() => { st.historyVisibleCount = totalEntries; render(); }}>Show all ({totalEntries})</button>
+          {hiddenCount > 0 && <button size="sm" variant="quiet" onClick={() => { st.historyVisibleCount += 50; render(); }}>Load 50 more</button>}
+          {hiddenCount > 0 && <button size="sm" variant="quiet" onClick={() => { st.historyVisibleCount = totalEntries; render(); }}>
+            {st.hasOlderHistoryOnDisk ? `Show loaded (${totalEntries})` : `Show all (${totalEntries})`}
+          </button>}
+          {st.hasOlderHistoryOnDisk && <button size="sm" variant="quiet" icon="history"
+            disabled={busy || st.loadingFullHistory}
+            onClick={() => { void loadFullSessionHistory(); }}>
+            {st.loadingFullHistory ? 'Loading full history...' : 'Load full history'}
+          </button>}
         </row>
       </row>}
       {visibleEntries.length ? groupTranscriptEntries(visibleEntries).map(item => {
@@ -6272,23 +6378,36 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
               if (cmd) chooseCommand(cmd);
             };
           } else if (current.kind === 'mcp') {
-            tabIds = ['all', 'enabled', 'disabled'];
+            const hasPluginMcp = mcpServers.some(s => Boolean(s.pluginName));
+            tabIds = hasPluginMcp ? ['all', 'enabled', 'disabled', 'plugin'] : ['all', 'enabled', 'disabled'];
             const matches = filterMcpServers(mcpServers, pickerTab, panelDraft.text);
             visibleIds = matches.map(s => s.name);
             activate = chosenId => {
               if (extLoading) return;
               const srv = matches.find(s => s.name === chosenId);
-              if (srv) toggleMcp(srv.name, srv.status !== 'enabled');
+              if (!srv) return;
+              if (srv.pluginName) togglePlugin(srv.pluginName, srv.status !== 'enabled');
+              else toggleMcp(srv.name, srv.status !== 'enabled');
             };
           } else if (current.kind === 'plugins') {
-            tabIds = ['all', 'enabled', 'disabled'];
-            const matches = filterPluginsList(pluginsList, pickerTab, panelDraft.text);
-            visibleIds = matches.map(p => p.name);
-            activate = chosenId => {
-              if (extLoading) return;
-              const plug = matches.find(p => p.name === chosenId);
-              if (plug) togglePlugin(plug.name, !plug.enabled);
-            };
+            tabIds = discoverPlugins.length > 0 ? ['all', 'enabled', 'disabled', 'discover'] : ['all', 'enabled', 'disabled'];
+            if (pickerTab === 'discover' && discoverPlugins.length > 0) {
+              const matches = filterDiscoverPlugins(discoverPlugins, panelDraft.text);
+              visibleIds = matches.map(p => `${p.name}@${p.marketplace}`);
+              activate = chosenId => {
+                if (extLoading) return;
+                const found = matches.find(p => `${p.name}@${p.marketplace}` === chosenId);
+                if (found && !found.installed) runInstallPlugin(`${found.name}@${found.marketplace}`);
+              };
+            } else {
+              const matches = filterPluginsList(pluginsList, pickerTab, panelDraft.text);
+              visibleIds = matches.map(p => p.name);
+              activate = chosenId => {
+                if (extLoading) return;
+                const plug = matches.find(p => p.name === chosenId);
+                if (plug) togglePlugin(plug.name, !plug.enabled);
+              };
+            }
           } else if (current.kind === 'skills') {
             tabIds = ['all', 'workspace', 'global', 'plugin', 'builtin'];
             const matches = filterSkillsList(skillsList, pickerTab, panelDraft.text);

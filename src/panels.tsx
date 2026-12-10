@@ -6,7 +6,7 @@ import { terminalLoginProblem, type AgentAuthentication, type AgentMetadata, typ
 import type { ToolStep, TranscriptEntry } from './model';
 import { editDraft, type Draft } from './draft';
 import { configLabel, configValues, commandCategory, filterCommands, modelOption, type Command } from './commands';
-import type { AgentEntry, McpServerEntry, PluginEntry, RemoteControlStatus } from './extensions';
+import type { AgentEntry, DiscoverPluginEntry, McpServerEntry, OfficialLoginStatus, PluginEntry, RemoteControlStatus } from './extensions';
 import type { DraftContextBudget } from './context-budget';
 import { formatCompactTokens } from './context-budget';
 import type { OfficialReport } from './reports';
@@ -38,6 +38,7 @@ import { imageMimeType, type GitStatusEntry, type WorkspaceEntry } from './files
 import {
   buildTaskDetailText,
   buildUnifiedDiffHunks,
+  extractErrorActionUrls,
   extractToolImagePaths,
   extractToolInlineImages,
   extractToolLiveOutput,
@@ -82,6 +83,7 @@ import {
   filterAgentsList,
   filterArtifactsList,
   filterCommandsForTab,
+  filterDiscoverPlugins,
   filterFindMatches,
   filterHooksList,
   filterMcpServers,
@@ -198,6 +200,8 @@ export interface PanelRenderContext {
   sessionIndexing?: { done: number; total: number };
   mcpServers: readonly McpServerEntry[];
   pluginsList: readonly PluginEntry[];
+  discoverPlugins?: readonly DiscoverPluginEntry[];
+  officialLoginStatus?: OfficialLoginStatus;
   agentsList: readonly AgentEntry[];
   templatesList: readonly PromptTemplate[];
   gitChanges: readonly GitStatusEntry[];
@@ -306,6 +310,9 @@ export interface PanelRenderContext {
   usageHeatmap?: UsageHeatmapData;
   usageHeatmapLoading?: boolean;
   onReloadMcpSession?(): void;
+  onAuthenticateMcp?(server: McpServerEntry): void;
+  onInstallDiscoverPlugin?(target: string): void;
+  onOpenOfficialAgyCommand?(slashCommand: '/mcp' | '/plugin' | '/permissions' | '/hooks', subject?: string, returnPanel?: 'plugins' | 'mcp'): void;
   onSignInPluginSplit?(pluginName: string): void;
   onHandoffOfficialAgy?(reason: string, returnPanel?: 'plugins' | 'mcp'): void;
   onTriggerCompact?(): void;
@@ -1310,41 +1317,66 @@ function renderCommandsPicker(ctx: PanelRenderContext): JSX.Element {
 
 function renderMcpPicker(ctx: PanelRenderContext): JSX.Element {
   const visible = filterMcpServers(ctx.mcpServers, 'all', ctx.panelDraft.text);
-  const filtered = filterMcpServers(ctx.mcpServers, ctx.pickerTab, ctx.panelDraft.text);
+  const pluginCount = visible.filter(s => Boolean(s.pluginName)).length;
+  const activeTab = ctx.pickerTab === 'plugin' && pluginCount === 0 ? 'all' : ctx.pickerTab;
+  const filtered = filterMcpServers(ctx.mcpServers, activeTab, ctx.panelDraft.text);
   const order = filtered.map(s => s.name);
   const selectedId = order.includes(ctx.pickerSelected) ? ctx.pickerSelected : (order[0] ?? '');
   const highlighted = filtered.find(s => s.name === selectedId);
-  const items: PickerItem[] = filtered.map(server => ({
-    id: server.name,
-    label: server.name,
-    detail: server.target || server.type,
-    badges: [
-      { text: server.type, tone: 'neutral' as const },
-      { text: server.status, tone: server.status === 'enabled' ? 'success' as const : 'muted' as const },
-    ],
-    node: 'pv',
-  }));
+  const items: PickerItem[] = filtered.map(server => {
+    const toolCount = server.tools?.length ?? 0;
+    return {
+      id: server.name,
+      label: server.name,
+      detail: toolCount > 0
+        ? `Tools: ${server.tools!.slice(0, 4).join(', ')}${toolCount > 4 ? `, +${toolCount - 4} more` : ''}`
+        : (server.target || server.type),
+      badges: [
+        { text: server.type, tone: 'neutral' as const },
+        ...(server.pluginName ? [{ text: `plugin:${server.pluginName}`, tone: 'info' as const }] : []),
+        ...(server.authHint === 'auth-needed'
+          ? [{ text: 'Auth needed', tone: 'warn' as const }]
+          : server.authHint === 'ready'
+            ? [{ text: 'Authed', tone: 'info' as const }]
+            : []),
+        ...(toolCount > 0 ? [{ text: `${toolCount} tool${toolCount === 1 ? '' : 's'}`, tone: 'neutral' as const }] : []),
+        { text: server.status, tone: server.status === 'enabled' ? 'success' as const : 'muted' as const },
+      ],
+      node: 'pv',
+    };
+  });
   const canToggle = !!highlighted && !ctx.extLoading;
   const targetEnabled = highlighted?.status !== 'enabled';
-  return <picker key="picker" size={ctx.rLayout.panelSize} title="MCP servers" icon="settings"
-    subtitle="Configured via agy mcp CLI"
-    placeholder="Filter MCP servers..."
+  const canRemove = canToggle && !highlighted?.pluginName;
+  const canAuthenticate = !!highlighted?.supportsAuth && !ctx.extLoading &&
+    Boolean(ctx.onAuthenticateMcp || ctx.onOpenOfficialAgyCommand || ctx.onHandoffOfficialAgy);
+  const toggleSelectedServer = (target: McpServerEntry): void => {
+    const nextEnabled = target.status !== 'enabled';
+    if (target.pluginName) ctx.onTogglePlugin(target.pluginName, nextEnabled);
+    else ctx.onToggleMcp(target.name, nextEnabled);
+  };
+  const previewTools = highlighted?.tools ?? [];
+  return <picker key="picker" size={ctx.rLayout.panelSize} title="MCP servers (/mcp)" icon="settings"
+    subtitle="Configured servers + plugin MCP servers via official agy CLI"
+    placeholder="Filter MCP servers or tool names..."
     query={ctx.panelDraft.text} cursor={ctx.panelDraft.cursor} onEdit={ctx.onEditPanelDraft}
     tabs={[
       { id: 'all', label: 'All', count: visible.length },
       { id: 'enabled', label: 'Enabled', count: visible.filter(s => s.status === 'enabled').length },
       { id: 'disabled', label: 'Disabled', count: visible.filter(s => s.status !== 'enabled').length },
+      ...(pluginCount > 0 ? [{ id: 'plugin', label: 'Plugins', count: pluginCount }] : []),
     ]}
-    tab={ctx.pickerTab} order={order} items={items} selected={selectedId}
+    tab={activeTab} order={order} items={items} selected={selectedId}
     state={ctx.extLoading ? 'loading' : ctx.panelError ? 'error' : 'ready'}
     message={ctx.extLoading ? 'Querying official `agy mcp`...' : (ctx.panelError || undefined)}
     empty="No MCP servers configured."
     preview={highlighted ? 'below' : 'none'}
     actions={[
       { id: 'refresh', label: 'Refresh', disabled: ctx.extLoading ? (true as const) : undefined },
-      ...(ctx.onReloadMcpSession ? [{ id: 'reload', label: 'Reload MCP', disabled: ctx.extLoading || ctx.busy ? (true as const) : undefined }] : []),
+      ...(ctx.onReloadMcpSession ? [{ id: 'reload', label: 'Restart MCP', disabled: ctx.extLoading || ctx.busy ? (true as const) : undefined }] : []),
+      ...(canAuthenticate ? [{ id: 'authenticate', label: highlighted?.authHint === 'ready' ? 'Manage auth / Sign out' : 'Authenticate' }] : []),
       { id: 'add', label: 'Add', disabled: ctx.extLoading ? (true as const) : undefined },
-      { id: 'remove', label: 'Remove', disabled: !canToggle ? (true as const) : undefined },
+      ...(canRemove ? [{ id: 'remove', label: 'Remove' }] : []),
       { id: 'close', label: 'Close', keys: ['esc'] },
       { id: 'toggle', label: highlighted ? (targetEnabled ? 'Enable' : 'Disable') : 'Toggle', primary: true, keys: ['enter'],
         disabled: !canToggle ? (true as const) : undefined },
@@ -1353,7 +1385,7 @@ function renderMcpPicker(ctx: PanelRenderContext): JSX.Element {
     onActivate={event => {
       if (ctx.extLoading) return;
       const target = (event.item ? filtered.find(server => server.name === event.item) : undefined) ?? highlighted;
-      if (target) ctx.onToggleMcp(target.name, target.status !== 'enabled');
+      if (target) toggleSelectedServer(target);
     }}
     onAction={{
       close: ctx.onClosePanel,
@@ -1362,9 +1394,15 @@ function renderMcpPicker(ctx: PanelRenderContext): JSX.Element {
       },
       refresh: () => ctx.onLoadExtensions('mcp'),
       reload: () => ctx.onReloadMcpSession?.(),
+      authenticate: () => {
+        if (!highlighted) return;
+        if (ctx.onAuthenticateMcp) ctx.onAuthenticateMcp(highlighted);
+        else if (ctx.onOpenOfficialAgyCommand) ctx.onOpenOfficialAgyCommand('/mcp', highlighted.name, 'mcp');
+        else ctx.onHandoffOfficialAgy?.(`Authenticate or sign out "${highlighted.name}" in official /mcp`, 'mcp');
+      },
       add: () => ctx.onOpenPanel({ kind: 'mcp-add' }),
       remove: () => {
-        if (!canToggle || !highlighted) return;
+        if (!canRemove || !highlighted) return;
         ctx.onOpenPanel({
           kind: 'confirm',
           title: `Remove MCP server "${highlighted.name}"?`,
@@ -1374,29 +1412,122 @@ function renderMcpPicker(ctx: PanelRenderContext): JSX.Element {
           onConfirm: () => ctx.onRemoveMcp(highlighted.name),
         });
       },
-      toggle: () => { if (canToggle && highlighted) ctx.onToggleMcp(highlighted.name, targetEnabled); },
+      toggle: () => { if (canToggle && highlighted) toggleSelectedServer(highlighted); },
     }}>
-    {highlighted && <kv key="pv" items={[
-      { k: 'Server', v: highlighted.name },
-      { k: 'Transport', v: highlighted.type },
-      { k: 'Status', v: highlighted.status },
-      { k: 'Command / URL', v: highlighted.target || 'Not reported' },
-    ]} />}
+    {highlighted && <col key="pv" gap="xs">
+      <kv items={[
+        { k: 'Server', v: highlighted.name },
+        { k: 'Source', v: highlighted.pluginName ? `Plugin (${highlighted.pluginName})` : 'User config (~/.gemini/config/mcp_config.json)' },
+        { k: 'Transport', v: highlighted.type },
+        { k: 'Status', v: highlighted.status },
+        { k: 'Command / URL', v: highlighted.target || 'Not reported' },
+        ...(highlighted.supportsAuth ? [{
+          k: 'Authentication',
+          v: highlighted.authHint === 'ready'
+            ? 'Tools loaded (OAuth ready). Use "Manage auth / Sign out" to re-authenticate or sign out via official /mcp.'
+            : 'Remote HTTP/SSE server requires OAuth or Bearer header. Click "Authenticate" to complete OAuth in official /mcp, then "Restart MCP".',
+        }] : []),
+      ]} />
+      {previewTools.length > 0 && <text wrap="word">
+        <span s="muted">Tools ({previewTools.length}): </span>
+        <span>{previewTools.slice(0, 8).join(', ')}{previewTools.length > 8 ? `, +${previewTools.length - 8} more` : ''}</span>
+      </text>}
+    </col>}
   </picker>;
 }
 
 function renderPluginsPicker(ctx: PanelRenderContext): JSX.Element {
   const visible = filterPluginsList(ctx.pluginsList, 'all', ctx.panelDraft.text);
-  const filtered = filterPluginsList(ctx.pluginsList, ctx.pickerTab, ctx.panelDraft.text);
+  const discoverAll = ctx.discoverPlugins ?? [];
+  const discoverFiltered = filterDiscoverPlugins(discoverAll, ctx.panelDraft.text);
+  const isDiscoverTab = ctx.pickerTab === 'discover' && discoverAll.length > 0;
+  const activeTab = ctx.pickerTab === 'discover' && discoverAll.length === 0 ? 'all' : ctx.pickerTab;
+
+  if (isDiscoverTab) {
+    const order = discoverFiltered.map(p => `${p.name}@${p.marketplace}`);
+    const selectedId = order.includes(ctx.pickerSelected) ? ctx.pickerSelected : (order[0] ?? '');
+    const highlighted = discoverFiltered.find(p => `${p.name}@${p.marketplace}` === selectedId);
+    const items: PickerItem[] = discoverFiltered.map(plugin => ({
+      id: `${plugin.name}@${plugin.marketplace}`,
+      label: plugin.displayName ? `${plugin.displayName} (${plugin.name})` : plugin.name,
+      detail: plugin.description || plugin.marketplace,
+      badges: [
+        ...(plugin.installed ? [{ text: 'Installed', tone: 'success' as const }] : []),
+        { text: plugin.marketplace.replace(/^antigravity-plugins-/, ''), tone: 'info' as const },
+        ...(plugin.version ? [{ text: `v${plugin.version}`, tone: 'neutral' as const }] : []),
+      ],
+      node: 'pv',
+    }));
+    const canInstall = !!highlighted && !highlighted.installed && !ctx.extLoading && Boolean(ctx.onInstallDiscoverPlugin);
+    const installSelected = (target: DiscoverPluginEntry): void => {
+      if (target.installed || ctx.extLoading) return;
+      ctx.onInstallDiscoverPlugin?.(`${target.name}@${target.marketplace}`);
+    };
+    return <picker key="picker" size={ctx.rLayout.panelSize} title="Plugins & skills (/plugin)" icon="compass"
+      subtitle={`Browse ${discoverAll.length} cached official & partner plugins from Antigravity marketplaces`}
+      placeholder="Search Discover catalog (e.g. figma, firebase, gdocs, github)..."
+      query={ctx.panelDraft.text} cursor={ctx.panelDraft.cursor} onEdit={ctx.onEditPanelDraft}
+      tabs={[
+        { id: 'all', label: 'Installed', count: visible.length },
+        { id: 'enabled', label: 'Enabled', count: visible.filter(p => p.enabled).length },
+        { id: 'disabled', label: 'Disabled', count: visible.filter(p => !p.enabled).length },
+        { id: 'discover', label: 'Discover', count: discoverFiltered.length },
+      ]}
+      tab="discover" order={order} items={items} selected={selectedId}
+      state={ctx.extLoading ? 'loading' : ctx.panelError ? 'error' : 'ready'}
+      message={ctx.extLoading ? 'Installing plugin via official `agy plugin install`...' : (ctx.panelError || undefined)}
+      empty="No Discover plugins match your search."
+      preview={highlighted ? 'below' : 'none'}
+      actions={[
+        { id: 'refresh', label: 'Refresh', disabled: ctx.extLoading ? (true as const) : undefined },
+        ...(highlighted?.homepage && ctx.onOpenExternalUrl ? [{ id: 'homepage', label: 'Open homepage' }] : []),
+        { id: 'installCustom', label: 'Install local/custom', disabled: ctx.extLoading ? (true as const) : undefined },
+        { id: 'importPlugin', label: 'Import', disabled: ctx.extLoading ? (true as const) : undefined },
+        { id: 'close', label: 'Close', keys: ['esc'] },
+        { id: 'install', label: highlighted?.installed ? 'Installed' : 'Install', primary: true, keys: ['enter'],
+          disabled: !canInstall ? (true as const) : undefined },
+      ]}
+      onSelect={event => ctx.onSetPickerSelected(event.item)}
+      onActivate={event => {
+        if (ctx.extLoading) return;
+        const target = (event.item ? discoverFiltered.find(p => `${p.name}@${p.marketplace}` === event.item) : undefined) ?? highlighted;
+        if (target && !target.installed) installSelected(target);
+      }}
+      onAction={{
+        close: ctx.onClosePanel,
+        tab: event => {
+          if (typeof event.value === 'string') ctx.onSetPickerTab(event.value, true);
+        },
+        refresh: () => ctx.onLoadExtensions('plugins'),
+        homepage: () => { if (highlighted?.homepage) ctx.onOpenExternalUrl?.(highlighted.homepage); },
+        installCustom: () => ctx.onOpenPanel({ kind: 'plugin-install' }),
+        importPlugin: () => ctx.onOpenPanel({ kind: 'plugin-import' }),
+        install: () => { if (highlighted && canInstall) installSelected(highlighted); },
+      }}>
+      {highlighted && <col key="pv" gap="xs">
+        <kv items={[
+          { k: 'Plugin', v: `${highlighted.displayName ? `${highlighted.displayName} (${highlighted.name})` : highlighted.name}${highlighted.version ? ` v${highlighted.version}` : ''}` },
+          { k: 'Marketplace', v: highlighted.marketplace },
+          { k: 'Status', v: highlighted.installed ? 'Already installed' : `Available · agy plugin install ${highlighted.name}@${highlighted.marketplace}` },
+          ...(highlighted.description ? [{ k: 'About', v: highlighted.description }] : []),
+          ...(highlighted.homepage ? [{ k: 'Homepage', v: highlighted.homepage }] : []),
+          ...(highlighted.keywords?.length ? [{ k: 'Tags', v: highlighted.keywords.join(', ') }] : []),
+        ]} />
+      </col>}
+    </picker>;
+  }
+
+  const filtered = filterPluginsList(ctx.pluginsList, activeTab, ctx.panelDraft.text);
   const order = filtered.map(p => p.name);
   const selectedId = order.includes(ctx.pickerSelected) ? ctx.pickerSelected : (order[0] ?? '');
   const highlighted = filtered.find(p => p.name === selectedId);
   const items: PickerItem[] = filtered.map(plugin => ({
     id: plugin.name,
     label: plugin.displayName ? `${plugin.displayName} (${plugin.name})` : plugin.name,
-    detail: `${plugin.skills.length} skill${plugin.skills.length === 1 ? '' : 's'}${plugin.rules.length ? ` · ${plugin.rules.length} rule` : ''}${plugin.description ? ` · ${plugin.description}` : ''}`,
+    detail: `${plugin.skills.length} skill${plugin.skills.length === 1 ? '' : 's'}${plugin.mcpServers?.length ? ` · ${plugin.mcpServers.length} MCP` : ''}${plugin.rules.length ? ` · ${plugin.rules.length} rule` : ''}${plugin.description ? ` · ${plugin.description}` : ''}`,
     badges: [
-      ...(plugin.hasAuth ? [{ text: 'OAuth', tone: 'info' as const }] : []),
+      ...(plugin.hasAuth ? [{ text: 'Sign-in / OAuth', tone: 'warn' as const }] : []),
+      ...(plugin.mcpServers?.length ? [{ text: 'MCP', tone: 'info' as const }] : []),
       ...(plugin.version ? [{ text: `v${plugin.version}`, tone: 'neutral' as const }] : []),
       { text: plugin.enabled ? 'enabled' : 'disabled', tone: plugin.enabled ? 'success' as const : 'muted' as const },
     ],
@@ -1404,23 +1535,26 @@ function renderPluginsPicker(ctx: PanelRenderContext): JSX.Element {
   }));
   const canToggle = !!highlighted && !ctx.extLoading;
   const targetEnabled = !(highlighted?.enabled ?? false);
-  return <picker key="picker" size={ctx.rLayout.panelSize} title="Plugins & skills" icon="compass"
+  return <picker key="picker" size={ctx.rLayout.panelSize} title="Plugins & skills (/plugin)" icon="compass"
     subtitle="Installed Antigravity plugins via official `agy plugin list --json`"
-    placeholder="Filter plugins or skill names..."
+    placeholder="Filter plugins, skills, or MCP servers..."
     query={ctx.panelDraft.text} cursor={ctx.panelDraft.cursor} onEdit={ctx.onEditPanelDraft}
     tabs={[
-      { id: 'all', label: 'All', count: visible.length },
+      { id: 'all', label: 'Installed', count: visible.length },
       { id: 'enabled', label: 'Enabled', count: visible.filter(p => p.enabled).length },
       { id: 'disabled', label: 'Disabled', count: visible.filter(p => !p.enabled).length },
+      ...(discoverAll.length > 0 ? [{ id: 'discover', label: 'Discover', count: discoverFiltered.length }] : []),
     ]}
-    tab={ctx.pickerTab} order={order} items={items} selected={selectedId}
+    tab={activeTab} order={order} items={items} selected={selectedId}
     state={ctx.extLoading ? 'loading' : ctx.panelError ? 'error' : 'ready'}
     message={ctx.extLoading ? 'Reading installed plugins...' : (ctx.panelError || undefined)}
     empty="No plugins match your filter."
     preview={highlighted ? 'below' : 'none'}
     actions={[
       { id: 'refresh', label: 'Refresh', disabled: ctx.extLoading ? (true as const) : undefined },
-      ...(highlighted?.hasAuth && (ctx.onSignInPluginSplit || ctx.onHandoffOfficialAgy) ? [{ id: 'signin', label: 'Sign in / Add account', disabled: ctx.extLoading ? (true as const) : undefined }] : []),
+      ...(highlighted?.hasAuth && (ctx.onSignInPluginSplit || ctx.onOpenOfficialAgyCommand || ctx.onHandoffOfficialAgy)
+        ? [{ id: 'signin', label: 'Sign in / Add account', disabled: ctx.extLoading ? (true as const) : undefined }] : []),
+      ...(highlighted?.mcpServers?.length ? [{ id: 'openMcp', label: 'Manage MCP' }] : []),
       ...(ctx.onReloadMcpSession ? [{ id: 'reload', label: 'Reload session', disabled: ctx.extLoading || ctx.busy ? (true as const) : undefined }] : []),
       ...(highlighted?.enabled && highlighted.skills.length ? [{ id: 'useSkill', label: `Use /${highlighted.skills[0]}`, disabled: ctx.extLoading ? (true as const) : undefined }] : []),
       { id: 'validate', label: 'Validate', disabled: !highlighted?.path || ctx.extLoading ? (true as const) : undefined },
@@ -1446,8 +1580,10 @@ function renderPluginsPicker(ctx: PanelRenderContext): JSX.Element {
       signin: () => {
         if (!highlighted) return;
         if (ctx.onSignInPluginSplit) ctx.onSignInPluginSplit(highlighted.name);
+        else if (ctx.onOpenOfficialAgyCommand) ctx.onOpenOfficialAgyCommand('/plugin', highlighted.name, 'plugins');
         else ctx.onHandoffOfficialAgy?.(`Sign in or manage accounts for "${highlighted.name}" in official /plugin`, 'plugins');
       },
+      openMcp: () => ctx.onOpenPanel({ kind: 'mcp' }),
       reload: () => ctx.onReloadMcpSession?.(),
       useSkill: () => {
         const skillName = highlighted?.skills[0];
@@ -1477,6 +1613,7 @@ function renderPluginsPicker(ctx: PanelRenderContext): JSX.Element {
         { k: 'Plugin', v: `${highlighted.displayName ? `${highlighted.displayName} (${highlighted.name})` : highlighted.name}${highlighted.version ? ` v${highlighted.version}` : ''}` },
         { k: 'Status', v: highlighted.enabled ? 'Enabled' : 'Disabled' },
         ...(highlighted.description ? [{ k: 'About', v: highlighted.description }] : []),
+        ...(highlighted.mcpServers?.length ? [{ k: 'MCP servers', v: highlighted.mcpServers.map(m => `${highlighted.name}_${m}`).join(', ') }] : []),
         ...(highlighted.hasAuth ? [{ k: 'Accounts', v: `OAuth2 (${highlighted.authProviders?.join(', ') ?? 'provider'})${highlighted.authClis?.length ? ` · CLI: ${highlighted.authClis.join(', ')}` : ''} · Multi-account: AGY_ACCOUNT=<email> · Click "Sign in / Add account", then "Reload session"` }] : []),
         ...(highlighted.source ? [{ k: 'Source', v: highlighted.source }] : []),
         { k: 'Path', v: highlighted.path || 'Not reported' },
@@ -1914,9 +2051,10 @@ function renderFollowUpOverlay(
       foot={<row gap="xs" justify="between" align="center" wrap>
         <text><span s="muted">Open the link in your browser, then select Done.</span></text>
         <row gap="xs">
+          {ctx.onOpenExternalUrl && <button size="sm" variant="primary" icon="globe" onClick={() => ctx.onOpenExternalUrl?.(p.urlMode!.url)}>Open in browser</button>}
           <button size="sm" variant="quiet" icon="copy" onClick={() => ctx.onCopy(p.urlMode!.url)}>Copy URL</button>
           {ctx.onDeclineFollowUp && <button size="sm" variant="quiet" onClick={ctx.onDeclineFollowUp}>Decline</button>}
-          <button size="sm" variant="primary" onClick={() => ctx.onSubmitFollowUp?.()}>Done</button>
+          <button size="sm" variant={ctx.onOpenExternalUrl ? 'quiet' : 'primary'} onClick={() => ctx.onSubmitFollowUp?.()}>Done</button>
         </row>
       </row>}>
       <scroll key="overlay-scroll" bar="always" max={{ h: ctx.rLayout.inspectBodyMaxH }}>
@@ -2960,6 +3098,7 @@ function renderHooksPicker(ctx: PanelRenderContext): JSX.Element {
     preview={highlighted ? 'below' : 'none'}
     actions={[
       ...(ctx.onRefreshHooks ? [{ id: 'refresh', label: 'Refresh' }] : []),
+      ...(ctx.onOpenOfficialAgyCommand ? [{ id: 'manage', label: 'Manage in agy' }] : []),
       { id: 'close', label: 'Close', keys: ['esc'] },
       ...(highlighted ? [{ id: 'inspect', label: 'Inspect hooks.json', primary: true, keys: ['enter'] }] : []),
     ]}
@@ -2974,6 +3113,7 @@ function renderHooksPicker(ctx: PanelRenderContext): JSX.Element {
       close: ctx.onClosePanel,
       tab: event => { if (typeof event.value === 'string') ctx.onSetPickerTab(event.value, true); },
       refresh: () => ctx.onRefreshHooks?.(),
+      manage: () => ctx.onOpenOfficialAgyCommand?.('/hooks', 'lifecycle hooks'),
       inspect: () => {
         if (!highlighted) return;
         if (ctx.onInspectExternalTextFile) ctx.onInspectExternalTextFile(`Hooks: ${highlighted.event}`, highlighted.sourcePath);
@@ -3117,6 +3257,7 @@ function renderCodeSearchPicker(ctx: PanelRenderContext): JSX.Element {
 }
 
 function renderBtwOverlay(ctx: PanelRenderContext, state: { question: string; answer: string; loading: boolean; error?: string }): JSX.Element {
+  const errLinks = state.error ? extractErrorActionUrls(state.error, 2) : [];
   return <overlay key="panel" head="Side question (/btw)" icon="chat" modal size={ctx.rLayout.panelSize}
     meta={state.loading ? 'Asking Antigravity in the background...' : state.error ? 'Side request failed' : 'Complete (does not interrupt main session)'}
     end={<button keys={['esc']} variant="quiet" onClick={ctx.onClosePanel}>Close</button>}
@@ -3124,6 +3265,10 @@ function renderBtwOverlay(ctx: PanelRenderContext, state: { question: string; an
       <text><span s="muted">Copy anytime with /copy btw · Main session untouched</span></text>
       <row gap="xs">
         {state.loading && ctx.onStopBtw && <button size="sm" variant="danger" onClick={ctx.onStopBtw}>Stop</button>}
+        {errLinks[0] && ctx.onOpenExternalUrl && <button size="sm" variant="primary" icon="globe"
+          onClick={() => ctx.onOpenExternalUrl?.(errLinks[0]!.url)}>{errLinks[0]!.label}</button>}
+        {errLinks[0] && <button size="sm" variant="quiet" icon="copy"
+          onClick={() => ctx.onCopy(errLinks[0]!.url)}>Copy link</button>}
         {!state.loading && state.answer && <>
           <button size="sm" variant="quiet" icon="copy" onClick={() => ctx.onCopy(state.answer)}>Copy answer</button>
           {ctx.onInsertBtwAnswer && <button size="sm" variant="default" onClick={() => ctx.onInsertBtwAnswer?.(state.answer)}>
@@ -3335,7 +3480,7 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
               { k: 'ACP connection', v: ctx.disconnected ? 'Disconnected' : ctx.agent ? 'Connected; model access not guaranteed' : 'Connecting' },
               { k: 'Subscription tier', v: ctx.metadata.tier ? ctx.metadata.tier.name : 'Not reported by ACP' },
               ...(snapshot ? [{ k: 'Cached snapshot', v: snapshot }] : []),
-              { k: 'Account identity', v: 'Not exposed by this ACP connection' },
+              { k: 'Account identity', v: ctx.officialLoginStatus ? ctx.officialLoginStatus.summary : 'Not exposed by this ACP connection' },
               { k: 'Credential owner', v: 'Official agy shared authentication' },
             ]} />;
           })()}

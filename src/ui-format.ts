@@ -956,12 +956,17 @@ function labelActionableUrl(raw: string): ActionableUrl | undefined {
     const parsed = new URL(raw);
     if (parsed.protocol !== 'https:') return undefined;
     const host = parsed.hostname.replace(/^www\./, '');
+    const isVerification =
+      /verif|eligib|validat|challenge|age-verification/i.test(`${parsed.pathname}${parsed.search}`);
     const isOAuth =
       (host === 'accounts.google.com' && parsed.pathname.includes('/oauth2')) ||
       parsed.pathname.includes('/oauth') ||
       parsed.pathname.includes('/authorize') ||
       parsed.searchParams.has('code_challenge') ||
       parsed.searchParams.has('client_id');
+    if (isVerification) {
+      return { url: raw, label: `Verify account (${host})`, isOAuth: true };
+    }
     if (isOAuth) {
       const scope = parsed.searchParams.get('scope') ?? '';
       if (scope.includes('spreadsheets')) return { url: raw, label: 'Google Sheets OAuth', isOAuth: true };
@@ -1569,4 +1574,55 @@ export function computeResponsiveLayout(
     showKeyLegend,
     compactEmpty,
   };
+}
+
+export interface ErrorActionUrl {
+  readonly url: string;
+  readonly label: string;
+}
+
+const ERROR_ACTION_URL_RE = /https:\/\/[^\s<>"'`)\]}]+/gi;
+
+/** Extract unique safe `https://` action links (verification, eligibility, OAuth, docs) from error text. */
+export function extractErrorActionUrls(text: string, limit = 3): ErrorActionUrl[] {
+  if (!text || !text.includes('https://')) return [];
+  const matches = text.match(ERROR_ACTION_URL_RE);
+  if (!matches) return [];
+  const seen = new Set<string>();
+  const results: ErrorActionUrl[] = [];
+  const isVerificationText = /verif|eligib|validat|challenge|confirm.*account/i.test(text);
+  const isAuthText = /oauth|authenticate|sign[ -]?in|log[ -]?in|api token|bearer/i.test(text);
+  for (const raw of matches) {
+    const cleaned = raw.trim().replace(/[.,;:!?)\]}]+$/g, '');
+    let parsed: URL;
+    try {
+      parsed = new URL(cleaned);
+      if (parsed.protocol !== 'https:') continue;
+    } catch {
+      continue;
+    }
+    const normalized = parsed.toString();
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    const label = isVerificationText || /verif|eligib|validat|challenge/i.test(normalized)
+      ? 'Open verification link'
+      : isAuthText || /oauth|auth|settings#api|login/i.test(normalized)
+        ? 'Open auth link'
+        : `Open link (${parsed.hostname})`;
+    results.push({ url: normalized, label });
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+
+const BACKEND_ERROR_REPLY_RE =
+  /^\s*(?:\u26a0\uFE0F?|Warning:|Error:)\s*(?:(?:NOT_FOUND|RESOURCE_EXHAUSTED|UNAVAILABLE|INTERNAL|DEADLINE_EXCEEDED|PERMISSION_DENIED|UNAUTHENTICATED|INVALID_ARGUMENT|FAILED_PRECONDITION|ABORTED)\b|(?:[A-Z][A-Z0-9_]{2,}\s*)?\(code\s+[45]\d{2}\)|Requested entity was not found\b|(?:Account|Verification|Eligibility)[^\n]*(?:verif|eligib|required))/i;
+const WARNING_BANNER_SIGNAL_RE =
+  /^\s*\u26a0\uFE0F?\s*[^\n]*(?:code\s+[45]\d{2}|verif(?:y|ication)|eligib|quota|rate limit|unavailab|not found)/i;
+
+/** Detect upstream Antigravity/Google backend error banners emitted as plain agent replies. */
+export function isBackendErrorReply(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 1200) return false;
+  return BACKEND_ERROR_REPLY_RE.test(trimmed) || WARNING_BANNER_SIGNAL_RE.test(trimmed);
 }

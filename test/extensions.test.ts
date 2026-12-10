@@ -1,16 +1,20 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   addMcpServer,
+  buildBtwPrintArgs,
   cleanConversations,
   compactConversations,
+  discoverPluginMcpServers,
+  enrichMcpServerEntries,
   enrichPluginManifest,
   importPlugins,
   installPlugin,
   listAgents,
   listConversationsStorage,
+  listDiscoverPlugins,
   listMcpServers,
   listPlugins,
   parseAgentList,
@@ -19,6 +23,7 @@ import {
   parsePluginListJson,
   parsePluginValidationJson,
   parseRemoteControlStatus,
+  readCachedMcpTools,
   removeMcpServer,
   setMcpServerEnabled,
   setPluginEnabled,
@@ -230,5 +235,83 @@ describe('official agy extension parsers and runners', () => {
     expect(convLog).toContain('conversations list --limit 15 --sort size');
     expect(convLog).toContain('conversations compact --dry-run');
     expect(convLog).toContain('conversations clean --dry-run --keep-recent 5 --older-than 30d');
+  });
+
+  test('discovers plugin MCP servers, cached tool schemas, auth hints, and Discover marketplace catalogs without reading secrets', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'agy-ext-parity-'));
+    tempDirs.push(root);
+
+    const pluginDir = join(root, 'plugins', 'figma');
+    await mkdir(pluginDir, { recursive: true });
+    await writeFile(join(pluginDir, 'mcp.json'), JSON.stringify({
+      mcpServers: {
+        figma: { type: 'http', url: 'https://mcp.figma.com/mcp' },
+      },
+    }), 'utf8');
+
+    const parsedPlugins = parsePluginListJson(JSON.stringify([
+      { name: 'figma', enabled: true, version: '2.2.0', path: pluginDir, skills: ['figma-use'], mcpServers: ['figma'] },
+    ]));
+    expect(parsedPlugins[0]?.mcpServers).toEqual(['figma']);
+
+    const pluginMcp = discoverPluginMcpServers(parsedPlugins);
+    expect(pluginMcp).toHaveLength(1);
+    expect(pluginMcp[0]).toMatchObject({
+      name: 'figma_figma',
+      type: 'http',
+      status: 'enabled',
+      target: 'https://mcp.figma.com/mcp',
+      pluginName: 'figma',
+      supportsAuth: true,
+    });
+
+    const appDataDir = join(root, 'app');
+    const figmaToolsDir = join(appDataDir, 'mcp', 'figma_figma');
+    await mkdir(figmaToolsDir, { recursive: true });
+    await writeFile(join(figmaToolsDir, 'get_screenshot.json'), '{}', 'utf8');
+    await writeFile(join(figmaToolsDir, 'whoami.json'), '{}', 'utf8');
+    await writeFile(join(figmaToolsDir, 'instructions.md'), '# docs', 'utf8');
+    expect(readCachedMcpTools('figma_figma', appDataDir)).toEqual(['get_screenshot', 'whoami']);
+
+    const enriched = enrichMcpServerEntries([
+      ...pluginMcp,
+      { name: 'hackmd', type: 'http', status: 'enabled', target: 'https://mcp.hackmd.io/' },
+      { name: 'fetch', type: 'stdio', status: 'enabled', target: 'uvx mcp-server-fetch' },
+    ], appDataDir);
+    expect(enriched[0]).toMatchObject({ name: 'figma_figma', authHint: 'ready', tools: ['get_screenshot', 'whoami'] });
+    expect(enriched[1]).toMatchObject({ name: 'hackmd', supportsAuth: true, authHint: 'auth-needed' });
+    expect(enriched[2]).toMatchObject({ name: 'fetch', source: 'user' });
+    expect(enriched[2]?.supportsAuth).toBeUndefined();
+
+    const mpDir = join(appDataDir, 'cache', 'marketplaces', 'antigravity-plugins-official');
+    await mkdir(mpDir, { recursive: true });
+    await writeFile(join(mpDir, 'marketplace.json'), JSON.stringify({
+      name: 'antigravity-plugins-official',
+      plugins: [
+        { name: 'figma', displayName: 'Figma', version: '2.2.0', description: 'Design bridge' },
+        { name: 'firebase', displayName: 'Firebase', version: '1.0.0', description: 'Firebase tools', keywords: ['cloud'] },
+      ],
+    }), 'utf8');
+    const catalog = listDiscoverPlugins(new Set(['figma']), appDataDir);
+    expect(catalog).toHaveLength(2);
+    expect(catalog[0]).toMatchObject({ name: 'firebase', installed: false, marketplace: 'antigravity-plugins-official' });
+    expect(catalog[1]).toMatchObject({ name: 'figma', installed: true });
+
+    // /btw print args must place flags before `-p=<prompt>` so Go flag parsing never treats flags as the prompt.
+    expect(buildBtwPrintArgs('explain ACP')).toEqual([
+      '--sandbox',
+      '--disable-slash-commands',
+      '--print-timeout',
+      '90s',
+      '-p=explain ACP',
+    ]);
+    expect(buildBtwPrintArgs('--why does this start with dashes?', { timeoutSeconds: 45 })).toEqual([
+      '--sandbox',
+      '--disable-slash-commands',
+      '--print-timeout',
+      '45s',
+      '-p=--why does this start with dashes?',
+    ]);
+    expect(() => buildBtwPrintArgs('   ')).toThrow('Side question cannot be empty.');
   });
 });

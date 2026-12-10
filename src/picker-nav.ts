@@ -4,7 +4,7 @@ import type { SessionConfigOption, SessionInfo } from '@agentclientprotocol/sdk'
 import type { AgyHookEntry, AgySkillEntry, CodeSearchMatch, SessionArtifactEntry } from './agy-settings';
 import { commandCategory, filterCommands, type Command } from './commands';
 import { draftKey, type Draft } from './draft';
-import type { AgentEntry, McpServerEntry, PluginEntry } from './extensions';
+import type { AgentEntry, DiscoverPluginEntry, McpServerEntry, PluginEntry } from './extensions';
 import type { GitStatusEntry } from './files';
 import type { SessionPreview } from './history';
 import type { ToolStep, TranscriptEntry } from './model';
@@ -130,15 +130,27 @@ export function filterCommandsForTab(commands: readonly Command[], pickerTab: st
 export function filterMcpServers(servers: readonly McpServerEntry[], pickerTab: string, query: string): McpServerEntry[] {
   const needle = query.trim().toLowerCase();
   return servers
-    .filter(s => `${s.name} ${s.type} ${s.target}`.toLowerCase().includes(needle))
-    .filter(s => pickerTab === 'all' || (pickerTab === 'enabled' ? s.status === 'enabled' : s.status !== 'enabled'));
+    .filter(s => `${s.name} ${s.type} ${s.target} ${s.pluginName ?? ''} ${s.tools?.join(' ') ?? ''}`.toLowerCase().includes(needle))
+    .filter(s => {
+      if (pickerTab === 'all') return true;
+      if (pickerTab === 'enabled') return s.status === 'enabled';
+      if (pickerTab === 'plugin') return Boolean(s.pluginName);
+      return s.status !== 'enabled';
+    });
 }
 
 export function filterPluginsList(plugins: readonly PluginEntry[], pickerTab: string, query: string): PluginEntry[] {
   const needle = query.trim().toLowerCase();
   return plugins
-    .filter(p => `${p.name} ${p.source ?? ''} ${p.skills.join(' ')} ${p.rules.join(' ')}`.toLowerCase().includes(needle))
+    .filter(p => `${p.name} ${p.displayName ?? ''} ${p.description ?? ''} ${p.source ?? ''} ${p.skills.join(' ')} ${p.rules.join(' ')} ${p.mcpServers?.join(' ') ?? ''}`.toLowerCase().includes(needle))
     .filter(p => pickerTab === 'all' || (pickerTab === 'enabled' ? p.enabled : !p.enabled));
+}
+
+export function filterDiscoverPlugins(plugins: readonly DiscoverPluginEntry[], query: string): DiscoverPluginEntry[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [...plugins];
+  return plugins.filter(p =>
+    `${p.name} ${p.displayName ?? ''} ${p.description ?? ''} ${p.marketplace} ${p.keywords?.join(' ') ?? ''}`.toLowerCase().includes(needle));
 }
 
 export function filterAgentsList(agents: readonly AgentEntry[], query: string): AgentEntry[] {

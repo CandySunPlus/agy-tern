@@ -74,14 +74,19 @@ describe('task-monitor live process tree helpers', () => {
       '  502   500   502 Sl   00:40 npm exec rea-agents@6.7.0 mcp',
       '  503   502   502 Sl   00:39 node /home/user/.npm/_npx/123/node_modules/.bin/rea mcp',
       '  504   503   502 S    00:39 "rea" mcp',
+      '  505   500   505 Sl   21:03 /home/user/.local/bin/figcraft-cli mcp --automation-read-root /tmp',
+      '  506   500   506 Sl   21:03 /home/user/.local/bin/zapfast-mcp',
+      '  507   500   507 Sl   21:03 /opt/bin/uv tool uvx workspace-mcp --tools drive docs sheets',
+      '  508   507   507 Sl   21:02 /home/user/.cache/uv/bin/python /home/user/.cache/uv/bin/workspace-mcp --tools drive',
       '  550   500   550 S+   00:12 /bin/bash ./scripts/backup_cluster_data.sh',
+      '  551   500   551 S+   00:05 git commit -m "fix mcp classifier"',
     ].join('\n');
 
     const tree = parseDescendantPsOutput(samplePs, 500);
     const mcpProcs = tree.filter(item => item.category === 'mcp');
     const sessionProcs = tree.filter(item => item.category === 'session');
-    expect(mcpProcs.map(item => item.pid)).toEqual([501, 502, 503, 504]);
-    expect(sessionProcs.map(item => item.pid)).toEqual([550]);
+    expect(mcpProcs.map(item => item.pid)).toEqual([501, 502, 503, 504, 505, 506, 507, 508]);
+    expect(sessionProcs.map(item => item.pid)).toEqual([550, 551]);
     expect(sessionProcs[0]?.summary).toBe('/bin/bash ./scripts/backup_cluster_data.sh');
   });
 

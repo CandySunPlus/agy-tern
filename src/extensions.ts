@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
 import type { AgentOptions } from './contracts';
@@ -12,6 +13,11 @@ export interface McpServerEntry {
   type: string;
   status: 'enabled' | 'disabled' | string;
   target: string;
+  source?: 'user' | string;
+  pluginName?: string;
+  tools?: string[];
+  supportsAuth?: boolean;
+  authHint?: 'ready' | 'auth-needed';
 }
 
 export interface PluginEntry {
@@ -24,10 +30,28 @@ export interface PluginEntry {
   path: string;
   skills: string[];
   rules: string[];
+  mcpServers?: string[];
   hasAuth?: boolean;
   authProviders?: string[];
   authClis?: string[];
   suggestedPrompts?: string[];
+}
+
+export interface DiscoverPluginEntry {
+  name: string;
+  marketplace: string;
+  displayName?: string;
+  description?: string;
+  version?: string;
+  homepage?: string;
+  keywords?: string[];
+  suggestedPrompts?: string[];
+  installed: boolean;
+}
+
+export interface OfficialLoginStatus {
+  signedIn: boolean;
+  summary: string;
 }
 
 export interface AgentEntry {
@@ -130,6 +154,9 @@ export function parsePluginListJson(raw: string): PluginEntry[] {
     if (typeof item !== 'object' || item === null) continue;
     const rec = item as Record<string, unknown>;
     if (typeof rec.name !== 'string' || !rec.name.trim()) continue;
+    const mcpServers = Array.isArray(rec.mcpServers)
+      ? rec.mcpServers.filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+      : [];
     plugins.push({
       name: rec.name,
       enabled: rec.enabled !== false,
@@ -138,6 +165,7 @@ export function parsePluginListJson(raw: string): PluginEntry[] {
       path: typeof rec.path === 'string' ? rec.path : '',
       skills: Array.isArray(rec.skills) ? rec.skills.filter((s): s is string => typeof s === 'string') : [],
       rules: Array.isArray(rec.rules) ? rec.rules.filter((r): r is string => typeof r === 'string') : [],
+      ...(mcpServers.length ? { mcpServers } : {}),
     });
   }
   return plugins;
@@ -161,8 +189,201 @@ export function parseAgentList(raw: string): AgentEntry[] {
   return agents;
 }
 
-export async function listMcpServers(options: AgentOptions, signal?: AbortSignal): Promise<McpServerEntry[]> {
-  return parseMcpList(await runCliSubcommand(options, ['mcp', 'list'], signal));
+function defaultOfficialAppDataDir(): string {
+  return join(homedir(), '.gemini', 'antigravity-cli');
+}
+
+/** Read non-secret cached MCP tool names (`~/.gemini/antigravity-cli/mcp/<server>/*.json`). */
+export function readCachedMcpTools(serverName: string, appDataDir = defaultOfficialAppDataDir()): string[] {
+  const clean = serverName.trim();
+  if (!clean || /[/\\]|\.\./.test(clean)) return [];
+  const dir = join(appDataDir, 'mcp', clean);
+  if (!existsSync(dir)) return [];
+  try {
+    return readdirSync(dir)
+      .filter(name => name.endsWith('.json'))
+      .map(name => name.slice(0, -5))
+      .sort((a, b) => a.localeCompare(b));
+  } catch {
+    return [];
+  }
+}
+
+/** Discover plugin-provided MCP servers from installed plugin manifests (`mcp.json` / `mcp_config.json`). */
+export function discoverPluginMcpServers(plugins: readonly PluginEntry[]): McpServerEntry[] {
+  const discovered: McpServerEntry[] = [];
+  for (const plugin of plugins) {
+    if (!plugin.path) continue;
+    const candidates = [join(plugin.path, 'mcp.json'), join(plugin.path, 'mcp_config.json')];
+    for (const candidate of candidates) {
+      if (!existsSync(candidate)) continue;
+      try {
+        const raw = JSON.parse(readFileSync(candidate, 'utf8')) as Record<string, unknown>;
+        const map = typeof raw.mcpServers === 'object' && raw.mcpServers !== null && !Array.isArray(raw.mcpServers)
+          ? raw.mcpServers as Record<string, unknown>
+          : undefined;
+        if (!map) continue;
+        for (const [key, val] of Object.entries(map)) {
+          if (typeof val !== 'object' || val === null || Array.isArray(val)) continue;
+          const cfg = val as Record<string, unknown>;
+          const url = typeof cfg.url === 'string' ? cfg.url.trim()
+            : typeof cfg.serverUrl === 'string' ? cfg.serverUrl.trim() : '';
+          const cmd = typeof cfg.command === 'string' ? cfg.command.trim() : '';
+          const args = Array.isArray(cfg.args) ? cfg.args.filter((a): a is string => typeof a === 'string') : [];
+          const type = typeof cfg.type === 'string' && cfg.type.trim()
+            ? cfg.type.trim().toLowerCase()
+            : url ? 'http' : 'stdio';
+          const serverName = `${plugin.name}_${key}`;
+          if (discovered.some(item => item.name === serverName)) continue;
+          discovered.push({
+            name: serverName,
+            type,
+            status: plugin.enabled ? 'enabled' : 'disabled',
+            target: url || [cmd, ...args].filter(Boolean).join(' '),
+            source: `plugin:${plugin.name}`,
+            pluginName: plugin.name,
+            supportsAuth: type === 'http' || type === 'sse',
+          });
+        }
+        break;
+      } catch {
+        // Ignore malformed plugin MCP manifests safely.
+      }
+    }
+  }
+  return discovered;
+}
+
+/** Enrich MCP entries with non-secret tool counts and auth hints (never reads credential/token files). */
+export function enrichMcpServerEntries(
+  entries: readonly McpServerEntry[],
+  appDataDir = defaultOfficialAppDataDir(),
+): McpServerEntry[] {
+  return entries.map(entry => {
+    const tools = readCachedMcpTools(entry.name, appDataDir);
+    const supportsAuth = entry.supportsAuth ?? (entry.type === 'http' || entry.type === 'sse');
+    const authHint: McpServerEntry['authHint'] = supportsAuth && entry.status === 'enabled'
+      ? (tools.length > 0 ? 'ready' : 'auth-needed')
+      : undefined;
+    return {
+      ...entry,
+      source: entry.source ?? 'user',
+      ...(tools.length ? { tools } : {}),
+      ...(supportsAuth ? { supportsAuth: true } : {}),
+      ...(authHint ? { authHint } : {}),
+    };
+  });
+}
+
+export async function listMcpServers(
+  options: AgentOptions,
+  signal?: AbortSignal,
+  appDataDir = defaultOfficialAppDataDir(),
+): Promise<McpServerEntry[]> {
+  const [userServers, plugins] = await Promise.all([
+    runCliSubcommand(options, ['mcp', 'list'], signal).then(parseMcpList),
+    runCliSubcommand(options, ['plugin', 'list', '--json'], signal)
+      .then(parsePluginListJson)
+      .catch(() => [] as PluginEntry[]),
+  ]);
+  const merged = [...userServers];
+  for (const pluginServer of discoverPluginMcpServers(plugins)) {
+    if (!merged.some(existing => existing.name === pluginServer.name)) {
+      merged.push(pluginServer);
+    }
+  }
+  return enrichMcpServerEntries(merged, appDataDir);
+}
+
+/** Read cached official & partner plugin marketplace catalogs (`~/.gemini/antigravity-cli/cache/marketplaces`). */
+export function listDiscoverPlugins(
+  installedNames: ReadonlySet<string>,
+  appDataDir = defaultOfficialAppDataDir(),
+): DiscoverPluginEntry[] {
+  const root = join(appDataDir, 'cache', 'marketplaces');
+  if (!existsSync(root)) return [];
+  const results: DiscoverPluginEntry[] = [];
+  const seen = new Set<string>();
+  try {
+    const dirs = readdirSync(root).sort((a, b) => a.localeCompare(b));
+    for (const dirName of dirs) {
+      const catalogPath = join(root, dirName, 'marketplace.json');
+      if (!existsSync(catalogPath)) continue;
+      try {
+        const raw = JSON.parse(readFileSync(catalogPath, 'utf8')) as Record<string, unknown>;
+        const marketplace = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : dirName;
+        const list = Array.isArray(raw.plugins) ? raw.plugins : [];
+        for (const item of list) {
+          if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+          const rec = item as Record<string, unknown>;
+          const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+          if (!name) continue;
+          const key = `${name}@${marketplace}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const keywords = Array.isArray(rec.keywords)
+            ? rec.keywords.filter((k): k is string => typeof k === 'string' && k.trim().length > 0).slice(0, 8)
+            : undefined;
+          const suggestedPrompts = Array.isArray(rec.suggestedPrompts)
+            ? rec.suggestedPrompts.filter((p): p is string => typeof p === 'string' && p.trim().length > 0).slice(0, 3)
+            : undefined;
+          results.push({
+            name,
+            marketplace,
+            ...(typeof rec.displayName === 'string' && rec.displayName.trim() ? { displayName: rec.displayName.trim() } : {}),
+            ...(typeof rec.description === 'string' && rec.description.trim() ? { description: rec.description.trim() } : {}),
+            ...(typeof rec.version === 'string' && rec.version.trim() ? { version: rec.version.trim() } : {}),
+            ...(typeof rec.homepage === 'string' && rec.homepage.trim() ? { homepage: rec.homepage.trim() } : {}),
+            ...(keywords?.length ? { keywords } : {}),
+            ...(suggestedPrompts?.length ? { suggestedPrompts } : {}),
+            installed: installedNames.has(name),
+          });
+        }
+      } catch {
+        // Ignore malformed marketplace catalog files safely.
+      }
+    }
+  } catch {
+    return [];
+  }
+  return results.sort((a, b) =>
+    Number(a.installed) - Number(b.installed) ||
+    a.marketplace.localeCompare(b.marketplace) ||
+    (a.displayName ?? a.name).localeCompare(b.displayName ?? b.name));
+}
+
+/** Query official `agy login --status` (non-secret identity status introduced in agy 1.5.28). */
+export async function readOfficialLoginStatus(
+  options: AgentOptions,
+  signal?: AbortSignal,
+): Promise<OfficialLoginStatus | undefined> {
+  const spec = buildSpawnSpec(options.executable ?? 'agy', ['login', '--status']);
+  try {
+    const { stdout } = await execute(spec.command, spec.args, {
+      cwd: options.cwd,
+      signal: options.signal && signal ? AbortSignal.any([options.signal, signal]) : signal ?? options.signal,
+      timeout: 8_000,
+      maxBuffer: 65_536,
+      encoding: 'utf8',
+      windowsHide: true,
+      ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+    });
+    const summary = stripVTControlCharacters(stdout).trim();
+    if (!summary) return undefined;
+    return { signedIn: true, summary };
+  } catch (err) {
+    const stdout = typeof (err as { stdout?: unknown })?.stdout === 'string'
+      ? stripVTControlCharacters((err as { stdout: string }).stdout).trim()
+      : '';
+    const stderr = typeof (err as { stderr?: unknown })?.stderr === 'string'
+      ? stripVTControlCharacters((err as { stderr: string }).stderr).trim()
+      : '';
+    const combined = stdout || stderr;
+    if (combined && /not signed in|not logged in|no active/i.test(combined)) {
+      return { signedIn: false, summary: combined };
+    }
+    return undefined;
+  }
 }
 
 export async function setMcpServerEnabled(options: AgentOptions, name: string, enabled: boolean, signal?: AbortSignal): Promise<void> {
@@ -536,6 +757,13 @@ export async function compactConversations(
 }
 
 /** Delete old or selected conversations (or dry-run) via official `agy conversations clean`. */
+export function buildBtwPrintArgs(question: string, options?: { timeoutSeconds?: number }): string[] {
+  const clean = question.trim();
+  if (!clean) throw new Error('Side question cannot be empty.');
+  const timeoutSec = Math.max(10, Math.min(300, Math.floor(options?.timeoutSeconds ?? 90)));
+  return ['--sandbox', '--disable-slash-commands', '--print-timeout', `${timeoutSec}s`, `-p=${clean}`];
+}
+
 export async function cleanConversations(
   options: AgentOptions,
   opts: ConversationsCleanOptions = {},

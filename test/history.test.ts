@@ -119,6 +119,46 @@ describe('local transcript store & official brain log reader', () => {
     expect(richer?.entries.length).toBe(4);
   });
 
+  test('loads full brain transcript from turn 1 when full=true and preserves truncation signal across cache/brain merge', async () => {
+    const appData = await tempDir();
+    const sessionId = '8da228d9-9fce-473c-954f-20ce7c51b1fa';
+    const logDir = join(appData, 'brain', sessionId, '.system_generated', 'logs');
+    await mkdir(logDir, { recursive: true });
+    const lines: string[] = [];
+    for (let i = 1; i <= 120; i++) {
+      lines.push(JSON.stringify({ type: 'USER_INPUT', created_at: '2026-11-17T03:00:00Z', content: `<USER_REQUEST>\nturn-${i}\n</USER_REQUEST>` }));
+      lines.push(JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: '2026-11-17T03:00:01Z', status: 'DONE', content: `reply-${i}` }));
+    }
+    await writeFile(join(logDir, 'transcript.jsonl'), lines.join('\n'), 'utf8');
+
+    const fastTail = await readOfficialBrainTranscript(sessionId, { appDataDir: appData });
+    expect(fastTail?.entries).toHaveLength(80);
+    expect(fastTail?.truncated).toBe(true);
+    expect(fastTail?.entries[0]).toMatchObject({ type: 'message', role: 'user', text: 'turn-81' });
+
+    const full = await readOfficialBrainTranscript(sessionId, { appDataDir: appData, full: true });
+    expect(full?.entries).toHaveLength(240);
+    expect(full?.truncated).toBe(false);
+    expect(full?.entries[0]).toMatchObject({ type: 'message', role: 'user', text: 'turn-1' });
+    expect(full?.entries.at(-1)).toMatchObject({ type: 'message', role: 'agent', text: 'reply-120' });
+
+    // Even if local cache holds more entries than the fast brain tail with cache.truncated=false,
+    // selectRicherTranscript must preserve brain.truncated=true so the UI exposes "Load full history".
+    const cacheSubset = Array.from({ length: 90 }, (_, idx) => ({
+      type: 'message' as const,
+      id: `entry-${idx + 1}`,
+      role: 'user' as const,
+      text: `cached-${idx + 1}`,
+    }));
+    const merged = selectRicherTranscript(
+      { source: 'cache', truncated: false, entries: cacheSubset },
+      fastTail,
+    );
+    expect(merged?.source).toBe('cache');
+    expect(merged?.entries).toHaveLength(90);
+    expect(merged?.truncated).toBe(true);
+  });
+
   test('persists deduplicated workspace prompt history capped to 50 items', async () => {
     const cwd = await tempDir();
     const stateDir = await tempDir();

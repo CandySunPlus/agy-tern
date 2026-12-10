@@ -12,7 +12,10 @@ const execFileAsync = promisify(execFile);
 const WINDOWS_PROCESS_QUERY =
   '@(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,CreationDate) | ConvertTo-Json -Compress';
 
-const MCP_CMD_RE = /(?:^|[\/\s"'])(?:mcp[-_]server[^\s"']*|playwright-mcp|@playwright\/mcp|duckduckgo-mcp-server|rea-agents[^\s"']*|"rea"\s+mcp|rea\s+mcp)(?:$|\s|["'@])|\buvx\s+mcp-|\bnpx\b[^\n]*\bmcp\b|\bnpm\s+exec\b[^\n]*\bmcp\b/i;
+const MCP_CMD_RE = /(?:^|[\/\s"'])(?:mcp[-_]server[^\s"']*|playwright-mcp|@playwright\/mcp|duckduckgo-mcp-server|rea-agents[^\s"']*|"rea"\s+mcp|rea\s+mcp)(?:$|\s|["'@])|\buvx\s+(?:--[^\s]+\s+)*[^\s]*mcp[^\s]*|\bnpx\b[^\n]*\bmcp\b|\bnpm\s+exec\b[^\n]*\bmcp\b/i;
+const MCP_BIN_NAME_RE = /(?:^|[-_])mcp(?:[-_]server)?(?:\.[cm]?js|\.py|\.exe)?$/i;
+const RUNTIME_BIN_RE = /^(?:node|deno|python|python3|uv|uvx)$/i;
+const SHELL_WRAPPER_RE = /^(?:\/bin\/|\/usr\/bin\/)?(?:ba|z|da)?sh\s+-[a-z]*c\s+(['"]?)(.+)\1$/;
 const BG_TASK_ID_RE = /background task with task id:\s*(?:[0-9a-f-]+\/)?(task-[\w-]+)/i;
 const BG_LOG_URI_RE = /Task logs are available at:\s*(file:\/\/[^\s\n]+|(?:\/|[A-Za-z]:[\\/])[^\s\n]+\.log)/i;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -54,9 +57,37 @@ function summarizeProcessCommand(commandLine: string): string {
   return compactToolHeaderText(inner, 84);
 }
 
+function stripShellQuotes(token: string): string {
+  return token.replace(/^['"]+|['"]+$/g, '');
+}
+
 /** Determine whether a command string represents an `agy`-managed MCP server helper rather than a session command. */
 export function isMcpHelperCommand(commandLine: string): boolean {
-  return MCP_CMD_RE.test(commandLine.replace(/\s+/g, ' ').trim());
+  const normalized = commandLine.replace(/\s+/g, ' ').trim();
+  if (!normalized) return false;
+  if (MCP_CMD_RE.test(normalized)) return true;
+
+  const wrapped = SHELL_WRAPPER_RE.exec(normalized);
+  const inner = wrapped?.[2]?.trim() || normalized;
+  const tokens = inner.split(/\s+/).map(stripShellQuotes).filter(Boolean);
+  if (!tokens.length) return false;
+
+  const cmd0 = tokens[0]!;
+  const base0 = basename(cmd0).replace(/\.exe$/i, '');
+  if (MCP_BIN_NAME_RE.test(base0)) return true;
+  if (tokens[1]?.toLowerCase() === 'mcp') return true;
+
+  if (RUNTIME_BIN_RE.test(base0)) {
+    for (let i = 1; i < tokens.length; i++) {
+      const arg = tokens[i]!;
+      if (!arg || arg.startsWith('-')) continue;
+      const argBase = basename(arg);
+      if (MCP_BIN_NAME_RE.test(argBase)) return true;
+      if (tokens[i + 1]?.toLowerCase() === 'mcp') return true;
+      break;
+    }
+  }
+  return false;
 }
 
 function collectDescendantProcesses(rows: readonly RawPsRow[], rootPid: number): LiveProcessInfo[] {

@@ -67,6 +67,7 @@ describe('SessionStateManager', () => {
     s1.state.attachedFiles = ['README.md'];
     s1.state.thoughtFoldOverrides.set('t1', true);
     s1.state.historyVisibleCount = 80;
+    s1.state.hasOlderHistoryOnDisk = true;
     s1.conversation.startPrompt('hello from s1', '10:00');
     mgr.enqueuePrompt({ text: 'queued 1', files: [], dirs: [], images: [] });
     mgr.setRetryPayload('retry 1', [], ['a.ts'], []);
@@ -80,6 +81,8 @@ describe('SessionStateManager', () => {
     expect(s2.state.lastPrompt).toBe('');
     expect(s2.state.thoughtFoldOverrides.size).toBe(0);
     expect(s2.state.historyVisibleCount).toBe(DEFAULT_HISTORY_VISIBLE);
+    expect(s2.state.hasOlderHistoryOnDisk).toBe(false);
+    expect(s2.state.loadingFullHistory).toBe(false);
     s2.conversation.startPrompt('hello from s2', '10:01');
 
     // Touching s3 while maxInMemory=2 evicts oldest LRU conversation (s1), preserving s1 UI state.
@@ -97,6 +100,7 @@ describe('SessionStateManager', () => {
     expect(back1.state.queuedPrompts).toHaveLength(1);
     expect(back1.state.lastPrompt).toBe('retry 1');
     expect(back1.state.historyVisibleCount).toBe(80);
+    expect(back1.state.hasOlderHistoryOnDisk).toBe(true);
   });
 
   test('supports undo stack, prompt history navigation, queue operations, and session deletion', () => {

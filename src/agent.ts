@@ -85,25 +85,138 @@ function parseTurnUsage(raw: unknown): TurnUsage | undefined {
   };
 }
 
-function explainError(cause: unknown, stderr = ''): Error {
+const SECRET_ERROR_KEY_RE = /token|secret|password|cookie|authorization|api[-_]?key|credential/i;
+const DETAIL_ERROR_KEY_RE = /^(?:detail|details|reason|description|message|hint|help|errorMessage|error_message|summary)$/i;
+const URL_ERROR_KEY_RE = /url|link|uri|href/i;
+const SAFE_HTTPS_URL_RE = /https:\/\/[^\s<>"'`)\]}]+/gi;
+
+function sanitizeExtractedUrl(raw: string): string | undefined {
+  const cleaned = raw.trim().replace(/[.,;:!?)\]}]+$/g, '');
+  if (!cleaned) return undefined;
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'https:') return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function collectErrorUrls(text: string, into: Set<string>): void {
+  const matches = text.match(SAFE_HTTPS_URL_RE);
+  if (!matches) return;
+  for (const m of matches) {
+    const safe = sanitizeExtractedUrl(m);
+    if (safe) into.add(safe);
+    if (into.size >= 4) break;
+  }
+}
+
+/**
+ * Extract non-secret human details and safe `https://` verification/action URLs from a
+ * JSON-RPC `RequestError.data` payload and optional stderr tail.
+ */
+export function extractErrorDataSummary(data: unknown, baseMessage = '', stderr = ''): {
+  details: string[];
+  urls: string[];
+} {
+  const details: string[] = [];
+  const seenDetails = new Set<string>();
+  const urls = new Set<string>();
+  const existingUrls = new Set<string>();
+  collectErrorUrls(baseMessage, existingUrls);
+
+  const pushDetail = (value: string): void => {
+    const cleaned = value.trim();
+    if (!cleaned || cleaned.length > 600) return;
+    if (baseMessage.includes(cleaned) || seenDetails.has(cleaned)) return;
+    seenDetails.add(cleaned);
+    details.push(cleaned);
+  };
+
+  const visited = new Set<unknown>();
+  const walk = (node: unknown, depth: number, keyName = ''): void => {
+    if (node === null || node === undefined || depth > 5) return;
+    if (typeof node === 'string') {
+      if (SECRET_ERROR_KEY_RE.test(keyName)) return;
+      collectErrorUrls(node, urls);
+      if (URL_ERROR_KEY_RE.test(keyName)) {
+        const safe = sanitizeExtractedUrl(node);
+        if (safe) urls.add(safe);
+        return;
+      }
+      if (!keyName || DETAIL_ERROR_KEY_RE.test(keyName)) {
+        pushDetail(node);
+      }
+      return;
+    }
+    if (typeof node !== 'object') return;
+    if (visited.has(node)) return;
+    visited.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node.slice(0, 12)) walk(item, depth + 1, keyName);
+      return;
+    }
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      if (SECRET_ERROR_KEY_RE.test(k)) continue;
+      walk(v, depth + 1, k);
+    }
+  };
+
+  walk(data, 0);
+
+  if (stderr && /verif|eligib|validat|auth|account|challenge|quota|credit/i.test(`${baseMessage}\n${stderr}`)) {
+    for (const line of stderr.split(/\r?\n/)) {
+      if (SECRET_ERROR_KEY_RE.test(line)) continue;
+      collectErrorUrls(line, urls);
+    }
+  }
+
+  return {
+    details: details.slice(0, 3),
+    urls: [...urls].filter(url => !existingUrls.has(url)).slice(0, 3),
+  };
+}
+
+export function explainError(cause: unknown, stderr = ''): Error {
   const error = asError(cause);
   if (error.message.includes(AUTH_HELP)) return error;
+  const extra = error instanceof RequestError
+    ? extractErrorDataSummary(error.data, error.message, stderr)
+    : extractErrorDataSummary(undefined, error.message, stderr);
+  const isVerificationLike = /verif|eligib|validat.*required|account.*check|challenge/i.test(
+    `${error.message}\n${extra.details.join('\n')}\n${extra.urls.join('\n')}`,
+  );
+  const parts = [error.message];
+  for (const detail of extra.details) {
+    if (!parts.some(p => p.includes(detail))) parts.push(detail);
+  }
+  for (const url of extra.urls) {
+    parts.push(`${isVerificationLike ? 'Verification link' : 'Link'}: ${url}`);
+  }
+  const enrichedMessage = parts.join('\n');
+
   if (error instanceof RequestError && error.code === -32002) {
     return new Error(
-      `This conversation cannot be loaded over ACP (${error.message}). Conversations created in the Antigravity desktop app or deleted sessions cannot be resumed here; choose a CLI conversation or start /new.`,
+      `This conversation cannot be loaded over ACP (${enrichedMessage}). Conversations created in the Antigravity desktop app or deleted sessions cannot be resumed here; choose a CLI conversation or start /new.`,
       { cause: error },
     );
   }
   if (
-    (error instanceof RequestError && error.code === -32000) ||
-    /auth(?:entication)?|not (?:logged|signed) in|log[ -]?in|unauthori[sz]ed|invalid_grant|expired.*token/i.test(
-      `${error.message}\n${stderr}`,
+    !isVerificationLike && (
+      (error instanceof RequestError && error.code === -32000) ||
+      /auth(?:entication)?|not (?:logged|signed) in|log[ -]?in|unauthori[sz]ed|invalid_grant|expired.*token/i.test(
+        `${enrichedMessage}\n${stderr}`,
+      )
     )
   ) {
     return new Error(
-      `${error.message}\n${AUTH_HELP}`,
+      `${enrichedMessage}\n${AUTH_HELP}`,
       { cause: error },
     );
+  }
+  if (enrichedMessage !== error.message) {
+    return new Error(enrichedMessage, { cause: error });
   }
   return error;
 }

@@ -1,5 +1,7 @@
 import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'bun:test';
+import { RequestError } from '@agentclientprotocol/sdk';
+import { explainError, extractErrorDataSummary } from '../src/agent';
 import {
   buildUnifiedDiffHunks,
   clipDiffHunks,
@@ -8,6 +10,7 @@ import {
   computeResponsiveLayout,
   countSessionDiffs,
   extractActionableUrls,
+  extractErrorActionUrls,
   extractMarkdownImagePaths,
   extractPluginCards,
   extractToolImagePaths,
@@ -24,6 +27,7 @@ import {
   formatQuotaResetDisplay,
   formatTranscriptJson,
   formatTranscriptMarkdown,
+  isBackendErrorReply,
   isRunnableCodeLang,
   parseAutoCompactOverride,
   parseUnifiedGitDiff,
@@ -500,5 +504,45 @@ describe('ui formatting helpers', () => {
     });
     expect(Number.parseInt(pinnedExpandedLayout.scrollMaxH, 10))
       .toBeLessThan(Number.parseInt(baseLayout.scrollMaxH, 10));
+  });
+
+  test('extracts verification/eligibility URLs from ACP RequestError.data while redacting secret fields', () => {
+    const rpcErr = new RequestError(-32000, 'Account needs verification before continuing.', {
+      details: 'Please verify account eligibility to access this model.',
+      verificationUrl: 'https://myaccount.google.com/age-verification?hl=en',
+      accessToken: 'SHOULD_NEVER_LEAK',
+    });
+    const summary = extractErrorDataSummary(rpcErr.data, rpcErr.message);
+    expect(summary.details).toEqual(['Please verify account eligibility to access this model.']);
+    expect(summary.urls).toEqual(['https://myaccount.google.com/age-verification?hl=en']);
+
+    const explained = explainError(rpcErr);
+    expect(explained.message).toContain('Account needs verification before continuing.');
+    expect(explained.message).toContain('Please verify account eligibility to access this model.');
+    expect(explained.message).toContain('Verification link: https://myaccount.google.com/age-verification?hl=en');
+    expect(explained.message).not.toContain('SHOULD_NEVER_LEAK');
+
+    const errorLinks = extractErrorActionUrls(explained.message);
+    expect(errorLinks).toEqual([
+      { url: 'https://myaccount.google.com/age-verification?hl=en', label: 'Open verification link' },
+    ]);
+
+    const mcpAuthErr = 'Authentication required. Create an API token at https://hackmd.io/settings#api.';
+    expect(extractErrorActionUrls(mcpAuthErr)).toEqual([
+      { url: 'https://hackmd.io/settings#api', label: 'Open auth link' },
+    ]);
+
+    // Ignores non-https links cleanly.
+    expect(extractErrorActionUrls('See http://insecure.local/verify')).toEqual([]);
+  });
+
+  test('detects upstream Antigravity backend error replies without flagging normal prose', () => {
+    expect(isBackendErrorReply('\u26a0 NOT_FOUND (code 404): Requested entity was not found.')).toBe(true);
+    expect(isBackendErrorReply('\u26a0 RESOURCE_EXHAUSTED (code 429): Quota exceeded.')).toBe(true);
+    expect(isBackendErrorReply('\u26a0 Account needs verification: https://myaccount.google.com/age-verification')).toBe(true);
+    expect(isBackendErrorReply('Warning: UNAVAILABLE (code 503): Try again later.')).toBe(true);
+    expect(isBackendErrorReply('Warning: do not commit .env files to git.')).toBe(false);
+    expect(isBackendErrorReply('The HTTP 404 Not Found error usually means the route is missing.')).toBe(false);
+    expect(isBackendErrorReply('')).toBe(false);
   });
 });

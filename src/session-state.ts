@@ -42,6 +42,8 @@ export interface SessionUiState {
   planDockDismissedId: string | undefined;
   focusedTurnIndex: number | undefined;
   historyVisibleCount: number;
+  hasOlderHistoryOnDisk: boolean;
+  loadingFullHistory: boolean;
   previewedMedia: Set<string>;
   pinnedTurnIds: Set<string>;
   checkpoints: TurnCheckpoint[];
@@ -71,6 +73,8 @@ export function createSessionUiState(sessionId: string, initialDraft?: Draft): S
     planDockDismissedId: undefined,
     focusedTurnIndex: undefined,
     historyVisibleCount: DEFAULT_HISTORY_VISIBLE,
+    hasOlderHistoryOnDisk: false,
+    loadingFullHistory: false,
     previewedMedia: new Set<string>(),
     pinnedTurnIds: new Set<string>(),
     checkpoints: [],

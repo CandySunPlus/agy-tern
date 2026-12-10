@@ -10,6 +10,7 @@ const MAX_STORE_ENTRIES = 100;
 const MAX_STORE_FILES = 30;
 const MAX_PROMPT_HISTORY = 50;
 const MAX_READ_BYTES = 1_500_000;
+const MAX_FULL_READ_BYTES = 128 * 1024 * 1024;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface LoadedTranscript {
@@ -26,7 +27,8 @@ export function selectRicherTranscript(
   if (!cache) return brain;
   if (!brain) return cache;
   if (brain.entries.length > cache.entries.length) return brain;
-  return cache;
+  const truncated = cache.truncated || brain.truncated;
+  return truncated === cache.truncated ? cache : { ...cache, truncated };
 }
 
 function defaultPromptHistoryDir(): string {
@@ -305,7 +307,7 @@ interface RawBrainStep {
  */
 export async function readOfficialBrainTranscript(
   sessionId: string,
-  options?: { appDataDir?: string; maxEntries?: number; maxReadBytes?: number },
+  options?: { appDataDir?: string; maxEntries?: number; maxReadBytes?: number; full?: boolean },
 ): Promise<LoadedTranscript | undefined> {
   const cleanId = sessionId.trim();
   if (!UUID_RE.test(cleanId)) return undefined;
@@ -318,7 +320,7 @@ export async function readOfficialBrainTranscript(
     try {
       const info = await file.stat();
       if (!info.isFile() || info.size === 0) return undefined;
-      const cap = options?.maxReadBytes ?? MAX_READ_BYTES;
+      const cap = options?.maxReadBytes ?? (options?.full ? MAX_FULL_READ_BYTES : MAX_READ_BYTES);
       byteOffset = Math.max(0, info.size - cap);
       const length = info.size - byteOffset;
       const buf = Buffer.allocUnsafe(length);
@@ -419,7 +421,7 @@ export async function readOfficialBrainTranscript(
   }
 
   if (!projected.some(entry => entry.type === 'message')) return undefined;
-  const maxEntries = options?.maxEntries ?? 80;
+  const maxEntries = options?.maxEntries ?? (options?.full ? Number.POSITIVE_INFINITY : 80);
   const truncated = byteOffset > 0 || projected.length > maxEntries;
   return {
     entries: projected.length > maxEntries ? projected.slice(-maxEntries) : projected,

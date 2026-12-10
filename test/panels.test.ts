@@ -786,7 +786,7 @@ describe('panel renderers & transcript view helpers', () => {
 
     const mcpReloadCtx = baseContext({ kind: 'mcp' });
     mcpReloadCtx.onReloadMcpSession = () => {};
-    expect(JSON.stringify(renderActivePanel(mcpReloadCtx))).toContain('Reload MCP');
+    expect(JSON.stringify(renderActivePanel(mcpReloadCtx))).toContain('Restart MCP');
   });
 
   test('picker onActivate resolves event.item directly for mobile touch activation and truncates long context paths', () => {
@@ -1034,5 +1034,131 @@ describe('panel renderers & transcript view helpers', () => {
     queuePanelCtx.canSendQueueNow = true;
     queuePanelCtx.onSendQueuedNow = () => {};
     expect(JSON.stringify(renderActivePanel(queuePanelCtx))).toContain('Send now');
+
+    // MCP panel exposes Authenticate / Restart MCP / Plugins tab and tools preview.
+    const mcpCtx = baseContext({ kind: 'mcp' });
+    mcpCtx.mcpServers = [
+      { name: 'hackmd', type: 'http', status: 'enabled', target: 'https://mcp.hackmd.io/', supportsAuth: true, authHint: 'auth-needed' },
+      { name: 'figma_figma', type: 'http', status: 'enabled', target: 'https://mcp.figma.com/mcp', pluginName: 'figma', supportsAuth: true, authHint: 'ready', tools: ['get_screenshot', 'whoami'] },
+    ];
+    mcpCtx.onAuthenticateMcp = () => {};
+    mcpCtx.onReloadMcpSession = () => {};
+    const mcpJson = JSON.stringify(renderActivePanel(mcpCtx));
+    expect(mcpJson).toContain('Authenticate');
+    expect(mcpJson).toContain('Restart MCP');
+    expect(mcpJson).toContain('Auth needed');
+    expect(mcpJson).toContain('Plugins');
+
+    // Plugins panel exposes Discover tab with Install action.
+    const pluginsCtx = baseContext({ kind: 'plugins' });
+    pluginsCtx.pickerTab = 'discover';
+    pluginsCtx.discoverPlugins = [
+      { name: 'firebase', marketplace: 'antigravity-plugins-official', displayName: 'Firebase', description: 'Firebase tools', installed: false },
+    ];
+    pluginsCtx.onInstallDiscoverPlugin = () => {};
+    const discoverJson = JSON.stringify(renderActivePanel(pluginsCtx));
+    expect(discoverJson).toContain('Discover');
+    expect(discoverJson).toContain('Firebase (firebase)');
+    expect(discoverJson).toContain('Install');
+
+    // URL elicitation overlay includes clickable Open in browser button.
+    const urlFollowCtx = baseContext({
+      kind: 'followup',
+      source: 'elicitation',
+      title: 'Verification required',
+      message: 'Verify your account to continue.',
+      urlMode: { elicitationId: 'el-1', url: 'https://myaccount.google.com/age-verification' },
+    });
+    urlFollowCtx.onOpenExternalUrl = () => {};
+    expect(JSON.stringify(renderActivePanel(urlFollowCtx))).toContain('Open in browser');
+
+    // Request failed error card renders clickable verification link button.
+    const openedUrls: string[] = [];
+    const errNode = Entry({
+      entry: {
+        type: 'notice',
+        id: 'err-verif-1',
+        error: true,
+        text: 'Account needs verification.\nVerification link: https://myaccount.google.com/age-verification',
+      },
+      continued: false,
+      streaming: false,
+      recent: true,
+      callbacks: {
+        cwd: process.cwd(),
+        prefs: DEFAULT_PREFS,
+        now: 1000,
+        working: false,
+        agentStatus: '',
+        thoughtFoldOverrides: new Map(),
+        toolFoldOverrides: new Map(),
+        canRetry: true,
+        canReconnect: true,
+        canSwitchAccount: true,
+        getBlob: () => undefined,
+        onInspect: () => {},
+        onToggleThought: () => {},
+        onToggleTool: () => {},
+        onRetry: () => {},
+        onReconnect: () => {},
+        onSwitchModel: () => {},
+        onSwitchAccount: () => {},
+        onOpenAccount: () => {},
+        onOpenChanges: () => {},
+        onAttachPath: () => {},
+        onExport: () => {},
+        onCopy: () => {},
+        onResend: () => {},
+        onOpenExternalUrl: url => openedUrls.push(url),
+      },
+    });
+    const errJson = JSON.stringify(errNode);
+    expect(errJson).toContain('Open verification link');
+    expect(errJson).toContain('Copy link');
+    expect(openedUrls).toEqual([]);
+
+    // Plain agent message carrying an upstream warning-banner backend error renders Retry + Switch model toolbar.
+    const backendErrNode = Entry({
+      entry: {
+        type: 'message',
+        id: 'agent-err-404',
+        role: 'agent',
+        text: '\u26a0 NOT_FOUND (code 404): Requested entity was not found.',
+      },
+      continued: false,
+      streaming: false,
+      recent: true,
+      callbacks: {
+        cwd: process.cwd(),
+        prefs: DEFAULT_PREFS,
+        now: 1000,
+        working: false,
+        agentStatus: '',
+        thoughtFoldOverrides: new Map(),
+        toolFoldOverrides: new Map(),
+        canRetry: true,
+        canReconnect: true,
+        canSwitchAccount: false,
+        getBlob: () => undefined,
+        onInspect: () => {},
+        onToggleThought: () => {},
+        onToggleTool: () => {},
+        onRetry: () => {},
+        onReconnect: () => {},
+        onSwitchModel: () => {},
+        onSwitchAccount: () => {},
+        onOpenAccount: () => {},
+        onOpenChanges: () => {},
+        onAttachPath: () => {},
+        onExport: () => {},
+        onCopy: () => {},
+        onResend: () => {},
+        onOpenExternalUrl: url => openedUrls.push(url),
+      },
+    });
+    const backendErrJson = JSON.stringify(backendErrNode);
+    expect(backendErrJson).toContain('Recovery actions');
+    expect(backendErrJson).toContain('Retry');
+    expect(backendErrJson).toContain('Switch model');
   });
 });
