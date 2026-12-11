@@ -34,7 +34,7 @@
   </p>
 </div>
 
-> **Third-party notice:** `agy-tern` is an independent open-source frontend, not an official Google or Stencil product. Authentication, credentials, model routing, tool execution, and Google API traffic remain inside the official `agy` CLI (`agy acp --sandbox`).
+> **Third-party notice:** `agy-tern` is an independent open-source frontend, not an official Google or Stencil product. Authentication, credentials, model routing, tool execution, and Google API traffic remain inside the official `agy` CLI.
 
 <br />
 
@@ -81,7 +81,7 @@
 flowchart LR
   Tern["Tern Terminal (Desktop / Web / Mobile)"]
   Frontend["agy-tern (Bun + TypeScript)"]
-  CLI["agy acp --sandbox (Official CLI)"]
+  CLI["agy acp (Official CLI)"]
   Google["Auth, Tools & Google APIs"]
   Bridge["agy-tern-bridge (Optional Luau Plugin)"]
 
@@ -110,7 +110,7 @@ irm https://agy-tern.oktaavsm.xyz/install.ps1 | iex
 **Prerequisites:**
 - [Bun](https://bun.sh/) `>= 1.2.22` (auto-installed if missing or outdated; pass `--no-auto-bun` / `-NoAutoBun` or set `AGY_TERN_AUTO_INSTALL_BUN=0` to skip)
 - Official Antigravity CLI (`agy`) with `agy acp` support
-- [Tern](https://docs.stencil.so/tern/protocol/index.md) terminal with Surface Protocol support (other terminals automatically delegate to `agy --sandbox`; Windows uses Tern's bundled ConPTY)
+- [Tern](https://docs.stencil.so/tern/protocol/index.md) terminal with Surface Protocol support (other terminals automatically delegate to official `agy`; Windows uses Tern's bundled ConPTY)
 
 Sign in once via `agy acp --login` (or `/account` on first launch), then run inside any workspace:
 
@@ -185,7 +185,7 @@ Looking for the full catalog from `v0.1.0` through `v3.1.6`? See [FEATURES.md](F
 | **`agy` & ACP Parity** | Native `session/fork` (`/fork`), grouped `/model` families (`All`, `Gemini`, `Orchestrator`, `Claude`), `Alt+O` Orchestrator Planner/Executor settings synced to `~/.gemini/antigravity-cli/settings.json`, `update_steps` `<checklist>` rendering, `_meta.antigravity.autoReview` badges, `SubagentGroupCard`, `/skills`, `/hooks`, `/artifact`, `/codesearch`, and standalone `agy` / `-p` passthrough. |
 | **Git & Sessions** | `git write-tree` checkpoints (`/rewind`), sticky pinned files (`/pin-file`), parallel git worktree tabs (`/worktree`), per-folder presets (`/profile`), live child task monitor (`/tasks`), cross-workspace session search (`/sessions`), daily quota & commit heatmaps (`/usage`, `/commits`), and context telemetry `<chart>` (`/context`). |
 | **Tern Companion Bridge** | Persistent **Antigravity Mission Control** block (`[[blocks]]`, Desktop/Web/Mobile), `agy-cli` native shell lenses (`agy usage`, `conversations`, `mcp`, `plugin`), Carly exports (`list_panes`, `focus_waiting`, `dispatch`, `open_worktree`), `agy-deck` widget bar item, and Linux/macOS/Windows shortcut hooks. |
-| **Explicit Safety** | Strict `agy acp --sandbox` subprocess boundary, zero local token/OAuth storage, and one-time tool approvals (`Tab`, `Ctrl+Y` allow once, `Ctrl+N` deny; `Enter` never auto-approves). |
+| **Explicit Safety** | Terminal sandbox requested by default, zero local token/OAuth storage, and one-time tool approvals (`Tab`, `Ctrl+Y` allow once, `Ctrl+N` deny; `Enter` never auto-approves). |
 
 ---
 
@@ -217,7 +217,8 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, plugi
 | `--mode <id\|name>` | Apply initial ACP `mode` session option once connected |
 | `--thinking`, `--effort <level>` | Apply initial ACP reasoning effort option |
 | `--append-system-prompt <text>` | Append instructions via ACP session metadata when advertised |
-| `--sandbox` / `--log-file <path>` | Request official ACP terminal sandbox containment (enabled by default) or override ACP log path |
+| `--yolo` / `--no-yolo` | Enable official agy permission bypass with the terminal sandbox off, or request sandboxing for this launch (`--sandbox` also requests sandboxing unless `--yolo` is supplied) |
+| `--log-file <path>` | Override the ACP log path |
 | `--project <id>` / `--new-project` / `--remote-control` | Forward official Antigravity project selection and Remote Control startup options |
 | `--max-fps <5-60>` | Cap streaming frame rate (default `25`; lower values such as `15` reduce CPU/battery load) |
 | `--motion <auto\|full\|reduced>` | Override animation preference (`reduced` caps cadence at `<= 12` FPS) |
@@ -294,7 +295,7 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, plugi
 
 ## Trust Boundary
 
-- **Subprocess isolation boundary**: `agy-tern` spawns `agy acp --sandbox`, does not implement its own filesystem or terminal RPC servers, and does not pass the official permission-bypass flag in native chat or its interactive fallback. Requesting `--sandbox` does not verify OS-level kernel containment unless enforced by `agy` on the host.
+- **Subprocess boundary**: `agy-tern` requests `agy acp --sandbox` by default. With YOLO enabled it passes the official `--dangerously-skip-permissions` flag instead. Filesystem and terminal tools stay inside official agy. Actual sandbox enforcement depends on agy and the host.
 - **Zero credential storage**: No tokens, OAuth state, or account pools are persisted by `agy-tern`. Sign-in and logout modify `agy`'s shared authentication directly.
 - **Explicit approvals**: Tool permission prompts allow only `allow_once` or `reject_once` actions backed by server-provided option IDs. Existing `agy` allow rules still apply inside the subprocess.
 - **Local state & release paths (`0700` dir / `0600` file on POSIX)**: Preferences, session names, prompt history, sanitized transcript caches, templates, workspace profiles, and 24h update cache live under `$XDG_STATE_HOME/agy-tern/` (default `~/.local/state/agy-tern/`, or `%LOCALAPPDATA%\agy-tern\state` on Windows). Standalone releases install under `$XDG_DATA_HOME/agy-tern/` (default `~/.local/share/agy-tern/`, or `%LOCALAPPDATA%\agy-tern\data` on Windows).
@@ -332,7 +333,11 @@ Approval is explicit and lasts for this invocation only. It binds the real works
 
 Project servers are injected only into the ACP lifecycle request, never written globally. Names already present in native `~/.gemini/config/mcp_config.json`, and identical stdio definitions under other global names, are excluded. An unreadable or invalid global MCP file stops project injection rather than guessing about duplicates. Other global configuration, plugins and credentials stay inside agy. With approved project servers, a non-Tern fallback stops with an explanation because it cannot carry these ACP definitions. Official passthrough/print commands keep their existing behavior and do not perform project injection.
 
-`--yolo` exits with an explanation. Google's [permissions documentation](https://antigravity.google/docs/learn/permissions-and-unattended-runs/) says the official permission-bypass flag can turn off terminal sandboxing. The existence of both flags in CLI help does not guarantee they work together. Use `--mode auto` for a single launch where official agy advertises Auto mode. Auto can still ask for approval. The frontend requests `--sandbox` and leaves permission decisions to official agy and the user. Project MCP trust remains independent.
+### YOLO launch permissions
+
+Use `agy-tern --yolo` for one interactive launch. Official agy receives `--dangerously-skip-permissions`, skips most approvals, and turns off terminal sandboxing. Frontend prompts that agy still sends require an answer. Project MCP requires its own approval. The `YOLO` status and `/permissions` show the launch choice alongside the session mode reported by agy. [Antigravity permissions documentation](https://antigravity.google/docs/learn/permissions-and-unattended-runs/)
+
+To enable YOLO for future interactive launches, open `/settings` → **Permissions & Sandbox** → **Start in YOLO by default**. You can also add `"defaultYolo": true` to the agy-tern user `prefs.json` under `$XDG_STATE_HOME/agy-tern/`, `~/.local/state/agy-tern/` by default (`%LOCALAPPDATA%\agy-tern\state` on Windows). The preference defaults to off and applies at the next launch. `--no-yolo` restores the sandbox for one launch. The preference applies across workspaces using this state directory. Project profiles and official agy settings cannot enable it.
 
 To try a published fork revision without replacing an existing installation, first verify the fork parent and commit, then clone into a new directory. Use the verified fork commit, not the upstream installer or updater:
 

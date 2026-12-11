@@ -1,5 +1,6 @@
-export const YOLO_UNAVAILABLE =
-  'YOLO is unavailable with sandboxing: official agy permission bypass can disable terminal sandboxing. Use --mode auto when agy offers sandboxed Auto mode.';
+export function agyPermissionFlag(yolo = false): string {
+  return yolo ? '--dangerously-skip-permissions' : '--sandbox';
+}
 
 export function isPermissionBypassMode(value: string): boolean {
   const normalized = value.toLowerCase().replace(/[^a-z]/g, '');

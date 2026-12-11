@@ -74,32 +74,84 @@ test('approved project stdio reaches native CLI ACP and is started by the harmle
   expect(seen.filter(r => r.event === 'cli_mcp')).toEqual([]);
 });
 
-test('YOLO is refused before launching agy even when help would advertise both flags', async () => {
+test('explicit YOLO uses the official ACP flag without sandboxing or an ACP mode setter', async () => {
+  const { iso, log } = await setup();
+  const harness = await launch(iso, log, ['--yolo', '--sandbox']);
+  await status(harness, 'model=fixture-small, thought_level=medium, mode=default');
+  await harness.waitForText('YOLO', 'dock');
+  const seen = await records(log);
+  expect(seen.find(r => r.event === 'cli_acp')?.argv).toEqual(['acp', '--dangerously-skip-permissions']);
+  expect(seen.filter(r => r.event === 'session/set_config_option')).toEqual([]);
+  harness.sendText('/permissions');
+  harness.sendKey('enter');
+  await harness.waitForText('Off for this launch', 'layer');
+  harness.sendKey('esc');
+  harness.sendText('permission');
+  harness.sendKey('enter');
+  await harness.waitForNode(node => node.k === 'button' && String(node.p['text']).includes('Allow'));
+  expect((await records(log)).filter(r => r.event === 'permission_outcome')).toEqual([]);
+});
+
+test('the user settings switch affects future launches and no-yolo overrides it', async () => {
+  const { iso, log, state } = await setup();
+  const harness = await launch(iso, log);
+  await status(harness, 'mode=default');
+  harness.sendText('/settings');
+  harness.sendKey('enter');
+  await harness.waitForNode(node => node.k === 'prefs');
+  harness.sendAction('layer.prefs', 'page', { value: 'permissions' });
+  await harness.waitForNode(node => node.k === 'prefs' && node.p['page'] === 'permissions');
+  harness.sendChange('layer.prefs', { item: 'defaultYolo', on: true });
+  await harness.waitForNode(node => node.k === 'prefs' && /"id":"defaultYolo"[^}]*"on":true/.test(JSON.stringify(node.p)));
+  await harness.close();
+  expect(JSON.parse(await readFile(join(state, 'prefs.json'), 'utf8')).defaultYolo).toBe(true);
+
+  const next = await launch(iso, log);
+  await status(next, 'mode=default');
+  await next.waitForText('YOLO', 'dock');
+  await next.close();
+
+  for (const args of [[], ['--no-yolo'], ['--sandbox']]) {
+    const result = await runCli(['--agy', agent, ...args], { isolatedEnv: iso, env: { AGY_E2E_META_LOG: log } });
+    expect(result.exitCode).toBe(0);
+  }
+  const seen = await records(log);
+  expect(seen.filter(r => r.event === 'cli_acp').map(r => r.argv)).toEqual([
+    ['acp', '--sandbox'], ['acp', '--dangerously-skip-permissions'],
+  ]);
+  expect(seen.filter(r => r.event === 'fallback_sandbox').map(r => r.argv)).toEqual([
+    ['--dangerously-skip-permissions'], ['--sandbox'], ['--sandbox'],
+  ]);
+});
+
+test('permission bypass stays separate from ACP mode and passthrough commands', async () => {
   const { iso, log } = await setup();
   const invocations = [
-    ['--agy', agent, '--yolo'],
     ['--agy', agent, '--yolo', '-p', 'fixture prompt'],
     ['acp', '--agy', agent, '--yolo'],
     ['acp', '--agy', agent, '--dangerously-skip-permissions'],
     ['--agy', agent, '--mode', 'yolo'],
+    ['--agy', agent, '--yolo', '--no-yolo'],
   ];
   for (const args of invocations) {
     const result = await runCli(args, {
       isolatedEnv: iso,
-      env: { AGY_E2E_META_LOG: log, AGY_E2E_SCENARIO: 'yolo-supported' },
+      env: { AGY_E2E_META_LOG: log },
     });
     expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain('YOLO is unavailable with sandboxing');
+    expect(result.stderr).toContain('--yolo');
     expect(await records(log)).toEqual([]);
   }
 });
 
-test('saved JSON cannot enable permission bypass', () => {
-  const normalized = normalizeWorkspaceProfile({ model: 'fixture-large', yolo: true, approveProjectMcp: 'synthetic-ignored' });
+test('workspace profiles and invalid user preferences cannot enable permission bypass', () => {
+  const normalized = normalizeWorkspaceProfile({ model: 'fixture-large', defaultYolo: true, yolo: true, approveProjectMcp: 'synthetic-ignored' });
   const merged = mergeLaunchWithWorkspaceProfile({ additionalDirectories: [] }, normalized, () => false);
   expect('yolo' in merged).toBe(false);
+  expect('defaultYolo' in merged).toBe(false);
   expect('approveProjectMcp' in merged).toBe(false);
   expect('yolo' in normalizePrefs({ yolo: true })).toBe(false);
+  expect(normalizePrefs({ defaultYolo: 'true' }).defaultYolo).toBe(false);
   expect(normalizeWorkspaceProfile({ model: 'fixture-small', mode: 'bypassPermissions' })?.mode).toBeUndefined();
 });
 

@@ -5658,6 +5658,9 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 if (disconnected && !agentConnecting && !authBusy) reconnectAgent();
                 else if (busy && !permission && !authBusy) openPanel({ kind: 'tasks' });
               }} />
+            {options.yolo && <seg key="yolo" priority={9} icon="shield" tone="warning"
+              text="YOLO" title="Terminal sandbox off for this launch"
+              onClick={() => { if (!permission) openPanel({ kind: 'permissions' }); }} />}
             {st.historyIndex !== undefined && <seg key="history" priority={6} icon="history" tone="accent"
               text={`History ${st.historyIndex + 1}/${promptHistory.length}`}
               title="Up/Down within 1.2s cycles prompts; pause or move cursor to edit lines" />}
@@ -5703,7 +5706,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 currentMode ? configLabel(currentMode) : '',
                 () => [
                   { k: 'Mode', v: currentMode ? configLabel(currentMode) : 'Not reported' },
-                  { k: 'Sandbox', v: '--sandbox requested (unverified)' },
+                  { k: 'Sandbox', v: options.yolo ? 'Off for this launch' : '--sandbox requested (unverified)' },
                   { k: 'Shortcut', v: 'Click or type /permissions' },
                 ],
               )}

@@ -2,13 +2,13 @@ import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { MotionPref, SurfaceModePref } from './prefs';
-import { isPermissionBypassMode, YOLO_UNAVAILABLE } from './yolo';
+import { agyPermissionFlag, isPermissionBypassMode } from './yolo';
 
 export const CLI_HELP = `agy-tern: native Tern frontend for the official Antigravity CLI
 
 Usage: agy-tern [--cwd DIRECTORY] [--add-dir DIRECTORY]... [--agy EXECUTABLE]
                 [--agent NAME] [--model MODEL] [--mode MODE] [--thinking LEVEL]
-                [--append-system-prompt TEXT] [--log-file PATH] [--sandbox]
+                [--append-system-prompt TEXT] [--log-file PATH] [--yolo | --no-yolo]
                 [--max-fps N] [--motion MODE]
                 [-c | --continue | -r | --resume ID | --conversation ID] [-i PROMPT | PROMPT]
        agy-tern -p PROMPT [--output-format text|json|stream-json] [agy print flags...]
@@ -26,11 +26,12 @@ Usage: agy-tern [--cwd DIRECTORY] [--add-dir DIRECTORY]... [--agy EXECUTABLE]
   --thinking LEVEL         Apply an initial ACP thinking level (low|medium|high|xhigh|max; alias: --effort)
   --append-system-prompt TEXT Append instructions via ACP session metadata when supported
   --log-file PATH          Override the ACP subprocess log file path
-  --yolo                   Unavailable: official permission bypass can turn off terminal sandboxing
+  --yolo                   Start official agy with permission bypass and terminal sandboxing off
+  --no-yolo                Request terminal sandboxing for this run, overriding the user default
   --project-mcp-config PATH Project stdio MCP JSON inside the real workspace root (default .agents/mcp_config.json)
   --inspect-project-mcp    Print configuration fingerprint and environment names without starting agy
   --approve-project-mcp SHA256 Explicitly trust this exact project MCP configuration for this run
-  --sandbox                Request OS terminal sandbox containment (enabled by default in agy-tern)
+  --sandbox                Alias for --no-yolo unless --yolo is also supplied
   --remote-agent           Run on Antigravity Remote Agents via official agy CLI
   --remote-control         Enable Remote Control on startup
   --project ID_OR_NAME     Project ID or name for official agy sessions
@@ -74,6 +75,7 @@ export interface ParsedCliArgs {
   agentName?: string;
   model?: string;
   mode?: string;
+  yolo?: boolean;
   thinking?: string;
   projectMcpConfig?: string;
   inspectProjectMcp?: boolean;
@@ -184,7 +186,9 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
     hasPrintOrRemoteFlag
   ) {
     const { agy, cwd, forwarded } = extractAgyOverrideAndCwd(argv, baseCwd);
-    if (forwarded.some(arg => /^(?:--yolo|--dangerously-skip-permissions)(?:=|$)/.test(arg))) throw new Error(YOLO_UNAVAILABLE);
+    if (forwarded.some(arg => /^(?:--yolo|--no-yolo|--dangerously-skip-permissions)(?:=|$)/.test(arg))) {
+      throw new Error('--yolo and --no-yolo are available for interactive agy-tern launches only.');
+    }
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
       throw new Error(`Not a workspace directory: ${cwd}`);
     }
@@ -264,6 +268,7 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
       'log-file': { type: 'string' },
       sandbox: { type: 'boolean' },
       yolo: { type: 'boolean' },
+      'no-yolo': { type: 'boolean' },
       'project-mcp-config': { type: 'string' },
       'inspect-project-mcp': { type: 'boolean' },
       'approve-project-mcp': { type: 'string' },
@@ -333,10 +338,12 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
     throw new Error('Pass either -i/--prompt-interactive or a positional prompt, not both.');
   }
 
-  if (values.yolo || (values.mode && isPermissionBypassMode(values.mode))) throw new Error(YOLO_UNAVAILABLE);
+  if (values.yolo && values['no-yolo']) throw new Error('Choose either --yolo or --no-yolo.');
+  if (values.mode && isPermissionBypassMode(values.mode)) throw new Error('Choose --yolo to start agy with permission bypass. --mode selects an ACP session mode.');
   if (values['dangerously-skip-permissions']) {
-    throw new Error('--dangerously-skip-permissions is unavailable in native chat because official permission bypass can disable terminal sandboxing.');
+    throw new Error('Use --yolo to forward --dangerously-skip-permissions to official agy.');
   }
+  const yolo = values.yolo ? true : values['no-yolo'] || values.sandbox ? false : undefined;
   const logFile = values['log-file']?.trim() || undefined;
   const project = values.project?.trim() || undefined;
   const appendSystemPrompt = values['append-system-prompt'];
@@ -364,6 +371,7 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
     agentName: values.agent,
     model: values.model,
     mode: values.mode,
+    ...(yolo !== undefined ? { yolo } : {}),
     thinking: values.thinking ?? values.effort,
     ...(values['project-mcp-config'] ? { projectMcpConfig: values['project-mcp-config'] } : {}),
     ...(values['inspect-project-mcp'] ? { inspectProjectMcp: true } : {}),
@@ -386,7 +394,7 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
 /** Forward supported launch flags when falling back to the official interactive `agy` UI. */
 export function buildFallbackAgyArgs(parsed: ParsedCliArgs): string[] {
   return [
-    '--sandbox',
+    agyPermissionFlag(parsed.yolo),
     ...parsed.additionalDirectories.flatMap(dir => ['--add-dir', dir]),
     ...(parsed.agentName ? ['--agent', parsed.agentName] : []),
     ...(parsed.model ? ['--model', parsed.model] : []),

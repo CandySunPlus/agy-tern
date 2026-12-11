@@ -134,6 +134,7 @@ export interface AgentOptions {
   projectMcpConfig?: string;
   approveProjectMcp?: string;
   executable?: string;
+  yolo?: boolean;
   signal?: AbortSignal;
   initialConfig?: InitialConfigRequest;
   additionalDirectories?: readonly string[];

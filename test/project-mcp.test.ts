@@ -31,10 +31,12 @@ test('CLI inspection discloses identity and env names, requires exact explicit a
   const shown = await runCli(['--inspect-project-mcp'], { isolatedEnv: iso });
   expect(shown.stdout).not.toContain('hello-local-only');
   expect(shown.stdout).not.toContain(mcpProgram);
-  const rejected = await runCli(['--agy', fixture], { isolatedEnv: iso });
-  expect(rejected.exitCode).toBe(1);
-  expect(rejected.stderr).toContain('Project MCP is not approved');
-  expect(rejected.stderr).not.toContain('hello-local-only');
+  for (const args of [[], ['--yolo']]) {
+    const rejected = await runCli(['--agy', fixture, ...args], { isolatedEnv: iso });
+    expect(rejected.exitCode).toBe(1);
+    expect(rejected.stderr).toContain('Project MCP is not approved');
+    expect(rejected.stderr).not.toContain('hello-local-only');
+  }
   expect(() => approvedProjectMcp({ cwd: iso.cwd })).toThrow('not approved');
   expect(approvedProjectMcp({ cwd: iso.cwd, approveProjectMcp: inspected.fingerprint })).toHaveLength(1);
 });

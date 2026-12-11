@@ -18,6 +18,7 @@ import { buildSessionResumeCommand, buildTurnOutline, filterTurnOutline } from '
 import { formatAccountSnapshot } from './ui-session-helpers';
 import type { WorkspaceProfile } from './workspace-profiles';
 import { isAllowedWebPreviewUrl } from './output-parser';
+import { agyPermissionFlag } from './yolo';
 import { isMarkdownFilePath, type DocReviewState } from './doc-review';
 import type { GitWorktreeEntry } from './worktrees';
 import type { CheckpointDiffSummary, TurnCheckpoint } from './checkpoints';
@@ -2341,7 +2342,7 @@ function renderUsageDetails(
         ...(tier?.upgradeUri ? [{ k: 'Upgrade URL', v: tier.upgradeUri }] : []),
         { k: 'Account identity', v: ctx.officialLoginStatus ? ctx.officialLoginStatus.summary : 'Official agy shared auth (email not exposed by ACP)' },
         { k: 'Sign-in method', v: authMethodLabel },
-        { k: 'ACP runtime', v: `${ctx.options.executable ?? 'agy'} acp --sandbox (${connectionState})` },
+        { k: 'ACP runtime', v: `${ctx.options.executable ?? 'agy'} acp ${agyPermissionFlag(ctx.options.yolo)} (${connectionState})` },
       ]} />
     </section>
     <section head="Active session & runtime">
@@ -3533,8 +3534,9 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
             { k: 'Session mode', v: mode ? configLabel(mode) : 'Not reported by agy' },
             { k: 'Agent profile', v: ctx.options.agentName ?? 'Default' },
             { k: 'Workspace roots', v: ctx.options.additionalDirectories?.length ? `${ctx.options.cwd} (+${ctx.options.additionalDirectories.length} --add-dir)` : ctx.options.cwd },
-            { k: 'Sandbox flag', v: '--sandbox requested' },
-            { k: 'OS containment', v: 'Not reported through ACP; not verified' },
+            { k: 'Launch permissions', v: ctx.options.yolo ? 'YOLO' : 'Standard' },
+            { k: 'Terminal sandbox', v: ctx.options.yolo ? 'Off for this launch' : '--sandbox requested' },
+            { k: 'OS containment', v: ctx.options.yolo ? 'Terminal sandbox not requested' : 'Not reported through ACP; not verified' },
             { k: 'ACP capabilities', v: [
               ...(ctx.agent?.promptCapabilities?.image ? ['image'] : []),
               ...(ctx.agent?.promptCapabilities?.embeddedContext ? ['embeddedContext'] : []),

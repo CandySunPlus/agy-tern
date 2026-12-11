@@ -6,7 +6,9 @@ import { buildFallbackAgyArgs, CLI_HELP, parseCliArgs } from './cli-args';
 import { buildSpawnSpec, defaultTernConfigDir, shouldDropToShellOnQuit, spawnInteractiveShell } from './platform';
 import type { ChatLaunchState } from './ui';
 import { approvedProjectMcp, inspectProjectMcp } from './project-mcp';
+import { PrefsStore } from './prefs';
 import { mergeLaunchWithWorkspaceProfile, WorkspaceProfilesStore } from './workspace-profiles';
+import { agyPermissionFlag } from './yolo';
 
 interface ProbeOutput {
   status: number | null;
@@ -258,6 +260,7 @@ async function main(): Promise<void> {
   }
 
   const projectServers = approvedProjectMcp(parsed);
+  const yolo = parsed.yolo ?? new PrefsStore().loadSync().defaultYolo;
 
   const profileStore = new WorkspaceProfilesStore();
   const savedWorkspaceProfile = profileStore.getSync(parsed.cwd);
@@ -287,6 +290,7 @@ async function main(): Promise<void> {
     const result = await runNativeChat({
       cwd: effectiveParsed.cwd,
       executable,
+      yolo,
       ...(parsed.projectMcpConfig ? { projectMcpConfig: parsed.projectMcpConfig } : {}),
       ...(parsed.approveProjectMcp ? { approveProjectMcp: parsed.approveProjectMcp } : {}),
       ...(effectiveParsed.additionalDirectories.length ? { additionalDirectories: effectiveParsed.additionalDirectories } : {}),
@@ -305,7 +309,7 @@ async function main(): Promise<void> {
     }
     if (result.kind === 'handoff') {
       const handoffArgs = [
-        '--sandbox',
+        agyPermissionFlag(yolo),
         ...parsed.additionalDirectories.flatMap(dir => ['--add-dir', dir]),
         ...(parsed.agentName ? ['--agent', parsed.agentName] : []),
         ...(result.previousSessionId ? ['--conversation', result.previousSessionId] : []),
@@ -346,8 +350,8 @@ async function main(): Promise<void> {
   }
 
   if (projectServers.length) throw new Error('Project MCP injection requires native ACP chat in Tern. Official UI fallback cannot carry the approved project definitions.');
-  console.error('Tern Surface Protocol unavailable; opening the official agy UI.');
-  process.exitCode = await runOfficialAgyInteractive(buildFallbackAgyArgs(effectiveParsed));
+  console.error(`Tern Surface Protocol unavailable; opening the official agy UI.${yolo ? ' YOLO enabled; terminal sandbox off.' : ''}`);
+  process.exitCode = await runOfficialAgyInteractive(buildFallbackAgyArgs({ ...effectiveParsed, yolo }));
 }
 
 main().catch(error => {
