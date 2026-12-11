@@ -49,7 +49,7 @@ import type {
 } from './contracts';
 import pkg from '../package.json';
 import { approvedProjectMcp, readNativeMcpProcessCommands, type McpProcessCommand } from './project-mcp';
-import { isPermissionBypassMode, requireYoloSupport } from './yolo';
+import { isPermissionBypassMode } from './yolo';
 
 const STARTUP_TIMEOUT_MS = 90_000;
 const CANCEL_WRITE_TIMEOUT_MS = 1_000;
@@ -458,7 +458,6 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
   const executable = options.executable ?? 'agy';
   if (options.signal?.aborted) throw asError(options.signal.reason);
   approvedProjectMcp(options);
-  if (options.yolo) await requireYoloSupport(executable, cwd, true, options.signal);
   const nativeMcpCommands = readNativeMcpProcessCommands();
   let mcpProcessCommands: readonly McpProcessCommand[] = nativeMcpCommands;
   events.connectionStage?.('spawning');
@@ -466,7 +465,6 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
   const acpArgs = [
     'acp',
     '--sandbox',
-    ...(options.yolo ? ['--dangerously-skip-permissions'] : []),
     ...extraDirs.flatMap(dir => ['--add-dir', dir]),
     ...(options.agentName ? ['--agent', options.agentName] : []),
     ...(options.logFile ? ['--log-file', options.logFile] : []),
@@ -1290,10 +1288,10 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
             : entry.value === value
         ));
       if (!valid) throw new Error(`Invalid value for Antigravity configuration option: ${configId}.`);
-      if (!options.yolo && typeof value === 'string' && option.type === 'select' && (option.category === 'mode' || option.id === 'mode')) {
+      if (typeof value === 'string' && option.type === 'select' && (option.category === 'mode' || option.id === 'mode')) {
         const entries = option.options.flatMap(entry => 'options' in entry ? entry.options : [entry]);
         const label = entries.find(entry => entry.value === value)?.name ?? '';
-        if (isPermissionBypassMode(value) || isPermissionBypassMode(label)) throw new Error('Permission bypass modes require an explicit --yolo run; profiles cannot enable YOLO.');
+        if (isPermissionBypassMode(value) || isPermissionBypassMode(label)) throw new Error('Permission bypass modes are unavailable in sandboxed agy-tern chat.');
       }
     } catch (error) {
       return Promise.reject(error);

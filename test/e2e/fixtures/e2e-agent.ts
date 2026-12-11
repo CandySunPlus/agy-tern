@@ -685,7 +685,7 @@ const connection = agent({ name: 'e2e-protocol-fixture' })
       rememberCurrentSession();
       previousSessionId = sessionId;
       sessionId = targetId;
-      configOptions = [];
+      configOptions = hasScenario('new-with-config') ? defaultConfigOptions : [];
       availableCommands = [];
       usage = undefined;
       storedSessions.set(sessionId, {
@@ -699,7 +699,7 @@ const connection = agent({ name: 'e2e-protocol-fixture' })
         availableCommands,
         history: [],
       });
-      return { sessionId };
+      return { sessionId, ...(hasScenario('new-with-config') ? { configOptions } : {}) };
     }
 
     storedSessions.set(sessionId, {

@@ -16,12 +16,13 @@ async function setup() {
   const log = join(iso.logsDir, 'synthetic-meta.jsonl');
   const state = join(iso.xdgStateHome, 'agy-tern');
   await mkdir(state);
+  await writeFile(log, '');
   // Historical front-end state must never override current official ACP values.
   await writeFile(join(state, 'prefs.json'), JSON.stringify({ rememberModel: true, lastModel: 'fixture-large', lastThinking: 'high', yolo: true }));
   return { iso, log, state };
 }
 async function records(log: string): Promise<Array<Record<string, any>>> {
-  return (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  return (await readFile(log, 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
 }
 async function launch(iso: IsolatedEnv, log: string, args: string[] = [], scenario = '') {
   const harness = await TspHarness.launch({ agyPath: agent, isolatedEnv: iso, args: ['-i', '/fixture-status', ...args],
@@ -47,6 +48,7 @@ test('formal CLI keeps current ACP model, thinking and mode despite saved histor
 test('explicit workspace profile overrides ACP, and explicit CLI wins each profile field', async () => {
   for (const cliWins of [false, true]) {
     const { iso, log, state } = await setup();
+    await writeNativeSettings(iso, JSON.stringify({ model: 'Rejected synthetic model' }));
     await writeFile(join(state, 'profiles.json'), JSON.stringify({ [iso.cwd]: { model: 'fixture-large', thinking: 'high', mode: 'plan', updatedAt: '2026-01-01T00:00:00Z', yolo: true } }));
     const harness = await launch(iso, log, cliWins ? ['--model', 'fixture-small', '--thinking', 'low', '--mode', 'default'] : []);
     await status(harness, cliWins ? 'model=fixture-small, thought_level=low, mode=default' : 'model=fixture-large, thought_level=high, mode=plan');
@@ -72,25 +74,27 @@ test('approved project stdio reaches native CLI ACP and is started by the harmle
   expect(seen.filter(r => r.event === 'cli_mcp')).toEqual([]);
 });
 
-test('YOLO requires explicit run flag, preserves sandbox, leaves server permission requests for normal approval', async () => {
+test('YOLO is refused before launching agy even when help would advertise both flags', async () => {
   const { iso, log } = await setup();
-  const harness = await launch(iso, log, ['--yolo'], 'yolo-supported');
-  await status(harness, 'model=fixture-small');
-  const seen = await records(log);
-  expect(seen.find(r => r.event === 'cli_acp')?.argv).toEqual(['acp', '--sandbox', '--dangerously-skip-permissions']);
-  // A mock that still asks for approval must not get an automatic answer from YOLO.
-  harness.sendText('permission');
-  harness.sendKey('enter');
-  await harness.waitForNode(node => node.k === 'button' && String(node.p['text']).includes('Allow'));
-  expect((await records(log)).filter(r => r.event === 'permission_outcome')).toEqual([]);
+  const invocations = [
+    ['--agy', agent, '--yolo'],
+    ['--agy', agent, '--yolo', '-p', 'fixture prompt'],
+    ['acp', '--agy', agent, '--yolo'],
+    ['acp', '--agy', agent, '--dangerously-skip-permissions'],
+    ['--agy', agent, '--mode', 'yolo'],
+  ];
+  for (const args of invocations) {
+    const result = await runCli(args, {
+      isolatedEnv: iso,
+      env: { AGY_E2E_META_LOG: log, AGY_E2E_SCENARIO: 'yolo-supported' },
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('YOLO is unavailable with sandboxing');
+    expect(await records(log)).toEqual([]);
+  }
 });
 
-test('unsupported official entry point fails closed for YOLO, and saved JSON cannot enable the run flag', async () => {
-  const { iso, log } = await setup();
-  const result = await runCli(['--agy', agent, '--yolo'], { isolatedEnv: iso, env: { AGY_E2E_META_LOG: log } });
-  expect(result.exitCode).toBe(1);
-  expect(result.stderr).toContain('YOLO is unavailable');
-  expect((await records(log)).some(r => r.event === 'cli_acp' || r.event === 'fallback_sandbox')).toBe(false);
+test('saved JSON cannot enable permission bypass', () => {
   const normalized = normalizeWorkspaceProfile({ model: 'fixture-large', yolo: true, approveProjectMcp: 'synthetic-ignored' });
   const merged = mergeLaunchWithWorkspaceProfile({ additionalDirectories: [] }, normalized, () => false);
   expect('yolo' in merged).toBe(false);
@@ -107,7 +111,7 @@ test('missing ACP model and permission options cause no guessed setter, even wit
   expect((await records(log)).filter(r => r.event === 'session/set_config_option')).toEqual([]);
 });
 
-test('a profile cannot activate an advertised bypass mode under an opaque ID without --yolo', async () => {
+test('a profile cannot activate an advertised bypass mode under an opaque ID', async () => {
   const { iso, log, state } = await setup();
   iso.env.AGY_E2E_CONFIG_OVERRIDE = JSON.stringify([{
     id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'default',
@@ -119,10 +123,89 @@ test('a profile cannot activate an advertised bypass mode under an opaque ID wit
   expect((await records(log)).filter(r => r.event === 'session/set_config_option')).toEqual([]);
 });
 
-test('unsupported native ACP YOLO does not start an ACP subprocess', async () => {
+test('explicit advertised Auto mode requests sandboxing and leaves ACP permission prompts interactive', async () => {
   const { iso, log } = await setup();
-  const harness = await TspHarness.launch({ agyPath: agent, isolatedEnv: iso, args: ['--yolo'], env: { AGY_E2E_META_LOG: log } });
-  cleanups.push(() => harness.close());
-  await harness.waitForText('YOLO is unavailable', 'main');
-  expect((await records(log)).some(r => r.event === 'cli_acp' || r.event === 'session/new')).toBe(false);
+  iso.env.AGY_E2E_CONFIG_OVERRIDE = JSON.stringify([{
+    id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'default',
+    options: [{ value: 'default', name: 'Default' }, { value: 'auto', name: 'Auto' }],
+  }]);
+  const harness = await launch(iso, log, ['--mode', 'auto']);
+  await status(harness, 'mode=auto');
+  const seen = await records(log);
+  expect(seen.find(r => r.event === 'cli_acp')?.argv).toEqual(['acp', '--sandbox']);
+  expect(seen.filter(r => r.event === 'session/set_config_option').map(r => r.value)).toEqual(['auto']);
+  harness.sendText('permission');
+  harness.sendKey('enter');
+  await harness.waitForNode(node => node.k === 'button' && String(node.p['text']).includes('Allow'));
+  expect((await records(log)).filter(r => r.event === 'permission_outcome')).toEqual([]);
 });
+
+async function writeNativeSettings(iso: IsolatedEnv, content: string) {
+  const directory = join(iso.home, '.gemini', 'antigravity-cli');
+  await mkdir(directory, { recursive: true });
+  const file = join(directory, 'settings.json');
+  await writeFile(file, content);
+  return file;
+}
+
+test('new chat selects the advertised label from native settings before the first prompt and leaves the file intact', async () => {
+  const { iso, log } = await setup();
+  const settings = JSON.stringify({ model: 'Large synthetic model', agentMode: 'plan', yolo: true });
+  const file = await writeNativeSettings(iso, settings);
+  const harness = await launch(iso, log);
+  await status(harness, 'model=fixture-large, thought_level=high, mode=default');
+  const seen = await records(log);
+  const setters = seen.filter(r => r.event === 'session/set_config_option');
+  expect(setters.map(r => [r.configId, r.value])).toEqual([['model', 'fixture-large']]);
+  expect(seen.indexOf(setters[0])).toBeLessThan(seen.findIndex(r => r.event === 'session/prompt'));
+  expect(await readFile(file, 'utf8')).toBe(settings);
+});
+
+test('the official Orchestrator (Neon) preference selects the corresponding advertised planner', async () => {
+  const { iso, log } = await setup();
+  await writeNativeSettings(iso, JSON.stringify({ model: 'Orchestrator (Neon)' }));
+  iso.env.AGY_E2E_CONFIG_OVERRIDE = JSON.stringify([{
+    id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'fixture-small',
+    options: [
+      { value: 'fixture-small', name: 'Small synthetic model' },
+      { value: 'fixture-neon', name: 'Gemini 4 Neon' },
+      { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Gemini 4 Neon)' },
+      { value: 'fixture-orchestrator-carbon', name: 'Orchestrator (Carbon)' },
+    ],
+  }]);
+  const harness = await launch(iso, log);
+  await status(harness, 'model=gemini-pro-orchestrator-neon');
+  const seen = await records(log);
+  expect(seen.filter(r => r.event === 'session/set_config_option').map(r => [r.configId, r.value]))
+    .toEqual([['model', 'gemini-pro-orchestrator-neon']]);
+});
+
+test('new conversations reread the native model and skip a setter when ACP already uses it', async () => {
+  const { iso, log } = await setup();
+  const file = await writeNativeSettings(iso, JSON.stringify({ model: 'Small synthetic model' }));
+  const harness = await launch(iso, log, [], 'new-with-config');
+  await status(harness, 'model=fixture-small');
+  expect((await records(log)).filter(r => r.event === 'session/set_config_option')).toEqual([]);
+  await writeFile(file, JSON.stringify({ model: 'Large synthetic model' }));
+  harness.sendText('/new');
+  harness.sendKey('enter');
+  await harness.waitForText('Large synthetic model', 'dock');
+  expect((await records(log)).filter(r => r.event === 'session/set_config_option').map(r => r.value)).toEqual(['fixture-large']);
+});
+
+test('native model defaults preserve loaded conversation settings and ignore unavailable labels', async () => {
+  const invalid = await setup();
+  await writeNativeSettings(invalid.iso, JSON.stringify({ model: 'Unavailable synthetic choice' }));
+  const fresh = await launch(invalid.iso, invalid.log);
+  await status(fresh, 'model=fixture-small');
+  expect((await records(invalid.log)).filter(r => r.event === 'session/set_config_option')).toEqual([]);
+  await fresh.close();
+
+  const resumed = await setup();
+  await writeNativeSettings(resumed.iso, JSON.stringify({ model: 'Small synthetic model' }));
+  const reopened = await launch(resumed.iso, resumed.log, ['--resume', 'e2e-session-1']);
+  await status(reopened, 'model=fixture-large');
+  const seen = await records(resumed.log);
+  expect(seen.some(r => ['session/load', 'session/resume'].includes(r.event))).toBe(true);
+  expect(seen.filter(r => r.event === 'session/set_config_option')).toEqual([]);
+}, 15_000);
