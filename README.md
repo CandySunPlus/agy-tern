@@ -294,12 +294,59 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, plugi
 
 ## Trust Boundary
 
-- **Subprocess isolation boundary**: `agy-tern` spawns `agy acp --sandbox`, does not implement its own filesystem or terminal RPC servers, and never passes permission-bypass flags. Requesting `--sandbox` does not verify OS-level kernel containment unless enforced by `agy` on the host.
+- **Subprocess isolation boundary**: `agy-tern` spawns `agy acp --sandbox`, does not implement its own filesystem or terminal RPC servers, and passes a permission-bypass flag only for an explicit, supported `--yolo` invocation while retaining `--sandbox`. Requesting `--sandbox` does not verify OS-level kernel containment unless enforced by `agy` on the host.
 - **Zero credential storage**: No tokens, OAuth state, or account pools are persisted by `agy-tern`. Sign-in and logout modify `agy`'s shared authentication directly.
 - **Explicit approvals**: Tool permission prompts allow only `allow_once` or `reject_once` actions backed by server-provided option IDs. Existing `agy` allow rules still apply inside the subprocess.
 - **Local state & release paths (`0700` dir / `0600` file on POSIX)**: Preferences, session names, prompt history, sanitized transcript caches, templates, workspace profiles, and 24h update cache live under `$XDG_STATE_HOME/agy-tern/` (default `~/.local/state/agy-tern/`, or `%LOCALAPPDATA%\agy-tern\state` on Windows). Standalone releases install under `$XDG_DATA_HOME/agy-tern/` (default `~/.local/share/agy-tern/`, or `%LOCALAPPDATA%\agy-tern\data` on Windows).
 
 ---
+
+## Project MCP, native defaults and per-run YOLO
+
+This branch is based on upstream v3.1.6. It uses the official `agy` executable for authentication and execution. It does not copy native settings, OAuth state, or credentials.
+
+Native ACP `configOptions.currentValue` is authoritative for model, thinking and session mode. Historical frontend `lastModel` / `lastThinking` and the former Hydrogen default no longer cause setter calls. Explicit `--model`, `--thinking` and `--mode` override a saved workspace `/profile`, which overrides the ACP response. Missing or unadvertised options remain owned by agy; the frontend does not guess private settings. This does not import native settings absent from ACP (for example allow/deny rules, OS containment, editor, color scheme, verbosity, or orchestrator planner/executor preferences). Existing controls for those settings remain separate explicit actions.
+
+For project stdio MCP, place a native JSON file at `<workspace>/.agents/mcp_config.json`. Only that workspace is searched: parent directories and additional roots are not searched. `--project-mcp-config relative/path.json` selects an alternative file that must remain inside the real workspace root. Symlinks escaping that root, malformed JSON, unsupported fields and non-stdio transports are rejected.
+
+```json
+{
+  "mcpServers": {
+    "synthetic-local": {
+      "command": "bun",
+      "args": ["./synthetic-local-mcp.ts"],
+      "env": { "SYNTHETIC_GREETING": "hello-local-only" }
+    }
+  }
+}
+```
+
+Review the actual local file before approving it. Inspection starts no agent or MCP process and prints only the fingerprint, server names and environment variable names, never command arguments or environment values:
+
+```sh
+bun run /path/to/checkout/src/cli.tsx --cwd /path/to/workspace --inspect-project-mcp
+bun run /path/to/checkout/src/cli.tsx --cwd /path/to/workspace --approve-project-mcp REVIEWED_SHA256
+```
+
+Approval is explicit and lasts for this invocation only. It binds the real workspace root, real configuration path and exact file bytes, including command, arguments and environment names/values. Every ACP new/load/resume/fork request rereads and revalidates the file. Changed definitions require another review and fingerprint. A new connection or reopened conversation needs the current explicit approval again. Approval does not spread to a different workspace and cannot come from a project file, profile, or saved preference. Executable/script contents and packages referenced by an approved command remain the user's responsibility; a fingerprint is not code auditing or OS containment. Values are forwarded literally to official agy; the frontend does not interpolate secrets or shell commands.
+
+Project servers are injected only into the ACP lifecycle request, never written globally. Names already present in native `~/.gemini/config/mcp_config.json`, and identical stdio definitions under other global names, are excluded. An unreadable or invalid global MCP file stops project injection rather than guessing about duplicates. Other global configuration, plugins and credentials stay inside agy. With approved project servers, a non-Tern fallback stops with an explanation because it cannot carry these ACP definitions. Official passthrough/print commands keep their existing behavior and do not perform project injection.
+
+`--yolo` requests permission bypass only for the current invocation. Before enabling it, the frontend checks that the selected official entry point advertises both `--dangerously-skip-permissions` and `--sandbox`. If not, it fails closed. Native ACP and official UI fallback are checked separately. The subprocess always retains `--sandbox`; requesting that flag does not verify OS enforcement. No frontend permission response is automatically approved, even with YOLO. The flag cannot be enabled by profiles or persistent preferences. Known permission bypass mode IDs/labels also require this explicit run flag and are excluded from saved profiles. MCP trust is still required independently. There is no sandbox removal or automatic approval fallback. This environment has no installed official agy, so actual agy 1.5.28 YOLO support is unverified; the mock tests cover both advertised support and refusal.
+
+To try a published fork revision without replacing an existing installation, first verify the fork parent and commit, then clone into a new directory. Use the verified fork commit, not the upstream installer or updater:
+
+```sh
+# Fill these only from the verified fork and commit in the delivery report.
+git clone FORK_URL agy-tern-trial
+cd agy-tern-trial
+git checkout --detach VERIFIED_COMMIT
+bun install --frozen-lockfile --ignore-scripts
+# From an existing Tern tab; use a new absolute state directory.
+XDG_STATE_HOME=/absolute/path/to/new-trial-state bun run ./src/cli.tsx --cwd /path/to/workspace
+```
+
+This uses no global install, PATH change, bridge installation, or updater. A separate `XDG_STATE_HOME` isolates frontend preferences, profiles and transcript caches. The official agy login, native settings, global MCP configuration and service subscription are still shared. Avoid login/logout/account switching or native setting changes during a trial if you want to keep that shared state unchanged. Project MCP inspection and approval flags can be appended to the trial command. Real official agy behavior, OS sandbox enforcement and live Tern rendering require a separate local acceptance run; protocol tests use synthetic workspaces, a TSP emulator and harmless stdio only.
 
 ## Development
 

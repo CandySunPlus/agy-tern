@@ -48,6 +48,8 @@ import type {
   TurnUsage,
 } from './contracts';
 import pkg from '../package.json';
+import { approvedProjectMcp } from './project-mcp';
+import { isPermissionBypassMode, requireYoloSupport } from './yolo';
 
 const STARTUP_TIMEOUT_MS = 90_000;
 const CANCEL_WRITE_TIMEOUT_MS = 1_000;
@@ -454,11 +456,14 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
   const extraDirs = (options.additionalDirectories ?? []).map(dir => resolve(cwd, dir));
   const executable = options.executable ?? 'agy';
   if (options.signal?.aborted) throw asError(options.signal.reason);
+  approvedProjectMcp(options);
+  if (options.yolo) await requireYoloSupport(executable, cwd, true, options.signal);
   events.connectionStage?.('spawning');
   const processGroup = process.platform !== 'win32';
   const acpArgs = [
     'acp',
     '--sandbox',
+    ...(options.yolo ? ['--dangerously-skip-permissions'] : []),
     ...extraDirs.flatMap(dir => ['--add-dir', dir]),
     ...(options.agentName ? ['--agent', options.agentName] : []),
     ...(options.logFile ? ['--log-file', options.logFile] : []),
@@ -951,7 +956,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
     }
     const session = await connection.agent.request(methods.agent.session.new, {
       cwd,
-      mcpServers: [],
+      mcpServers: approvedProjectMcp(options),
       ...addDirParam,
       ...systemPromptMetaParam,
     });
@@ -1100,17 +1105,17 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
     lifecycleMutation = sessionRequest(async (requestOptions) => {
       if (mode === 'load' && targetId !== undefined) {
         const response = await agentConnection.agent.request(methods.agent.session.load, {
-          sessionId: targetId, cwd, mcpServers: [], ...addDirParam, ...systemPromptMetaParam,
+          sessionId: targetId, cwd, mcpServers: approvedProjectMcp(options), ...addDirParam, ...systemPromptMetaParam,
         }, requestOptions);
         commitSession(targetId, response?.configOptions ?? [], staged, parseTier(response?._meta), parseAvailableModels(response));
       } else if (mode === 'resume' && targetId !== undefined) {
         const response = await agentConnection.agent.request(methods.agent.session.resume, {
-          sessionId: targetId, cwd, mcpServers: [], ...addDirParam, ...systemPromptMetaParam,
+          sessionId: targetId, cwd, mcpServers: approvedProjectMcp(options), ...addDirParam, ...systemPromptMetaParam,
         }, requestOptions);
         commitSession(targetId, response?.configOptions ?? [], staged, parseTier(response?._meta), parseAvailableModels(response));
       } else {
         const response = await agentConnection.agent.request(methods.agent.session.new, {
-          cwd, mcpServers: [], ...addDirParam, ...systemPromptMetaParam,
+          cwd, mcpServers: approvedProjectMcp(options), ...addDirParam, ...systemPromptMetaParam,
         }, requestOptions);
         if (typeof response?.sessionId !== 'string' || !response.sessionId) {
           throw new Error('Invalid Antigravity ACP session/new response: missing sessionId.');
@@ -1153,7 +1158,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
       const params = {
         sessionId: sourceId,
         cwd,
-        mcpServers: [],
+        mcpServers: approvedProjectMcp(options),
         ...addDirParam,
         ...systemPromptMetaParam,
       } as ForkSessionRequest;
@@ -1275,6 +1280,11 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
             : entry.value === value
         ));
       if (!valid) throw new Error(`Invalid value for Antigravity configuration option: ${configId}.`);
+      if (!options.yolo && typeof value === 'string' && option.type === 'select' && (option.category === 'mode' || option.id === 'mode')) {
+        const entries = option.options.flatMap(entry => 'options' in entry ? entry.options : [entry]);
+        const label = entries.find(entry => entry.value === value)?.name ?? '';
+        if (isPermissionBypassMode(value) || isPermissionBypassMode(label)) throw new Error('Permission bypass modes require an explicit --yolo run; profiles cannot enable YOLO.');
+      }
     } catch (error) {
       return Promise.reject(error);
     }

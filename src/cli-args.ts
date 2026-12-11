@@ -25,6 +25,10 @@ Usage: agy-tern [--cwd DIRECTORY] [--add-dir DIRECTORY]... [--agy EXECUTABLE]
   --thinking LEVEL         Apply an initial ACP thinking level (low|medium|high|xhigh|max; alias: --effort)
   --append-system-prompt TEXT Append instructions via ACP session metadata when supported
   --log-file PATH          Override the ACP subprocess log file path
+  --yolo                   Explicit permission bypass for this run, only when official agy advertises support; keeps --sandbox
+  --project-mcp-config PATH Project stdio MCP JSON inside the real workspace root (default .agents/mcp_config.json)
+  --inspect-project-mcp    Print configuration fingerprint and environment names without starting agy
+  --approve-project-mcp SHA256 Explicitly trust this exact project MCP configuration for this run
   --sandbox                Request OS terminal sandbox containment (enabled by default in agy-tern)
   --remote-agent           Run on Antigravity Remote Agents via official agy CLI
   --remote-control         Enable Remote Control on startup
@@ -70,6 +74,10 @@ export interface ParsedCliArgs {
   model?: string;
   mode?: string;
   thinking?: string;
+  yolo?: boolean;
+  projectMcpConfig?: string;
+  inspectProjectMcp?: boolean;
+  approveProjectMcp?: string;
   appendSystemPrompt?: string;
   logFile?: string;
   remoteControl?: boolean;
@@ -254,6 +262,10 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
       'append-system-prompt': { type: 'string' },
       'log-file': { type: 'string' },
       sandbox: { type: 'boolean' },
+      yolo: { type: 'boolean' },
+      'project-mcp-config': { type: 'string' },
+      'inspect-project-mcp': { type: 'boolean' },
+      'approve-project-mcp': { type: 'string' },
       'remote-control': { type: 'boolean' },
       'remote-agent': { type: 'boolean' },
       project: { type: 'string' },
@@ -321,7 +333,7 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
   }
 
   if (values['dangerously-skip-permissions']) {
-    throw new Error('agy-tern does not enable --dangerously-skip-permissions in interactive ACP mode; use official agy directly if you explicitly need permission bypass.');
+    throw new Error('agy-tern does not enable --dangerously-skip-permissions in interactive ACP mode; use --yolo for an explicit supported run while retaining --sandbox.');
   }
   const logFile = values['log-file']?.trim() || undefined;
   const project = values.project?.trim() || undefined;
@@ -351,6 +363,10 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
     model: values.model,
     mode: values.mode,
     thinking: values.thinking ?? values.effort,
+    ...(values.yolo ? { yolo: true } : {}),
+    ...(values['project-mcp-config'] ? { projectMcpConfig: values['project-mcp-config'] } : {}),
+    ...(values['inspect-project-mcp'] ? { inspectProjectMcp: true } : {}),
+    ...(values['approve-project-mcp'] ? { approveProjectMcp: values['approve-project-mcp'] } : {}),
     ...(appendSystemPrompt !== undefined ? { appendSystemPrompt } : {}),
     ...(logFile ? { logFile } : {}),
     ...(values['remote-control'] ? { remoteControl: true } : {}),
@@ -370,6 +386,7 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
 export function buildFallbackAgyArgs(parsed: ParsedCliArgs): string[] {
   return [
     '--sandbox',
+    ...(parsed.yolo ? ['--dangerously-skip-permissions'] : []),
     ...parsed.additionalDirectories.flatMap(dir => ['--add-dir', dir]),
     ...(parsed.agentName ? ['--agent', parsed.agentName] : []),
     ...(parsed.model ? ['--model', parsed.model] : []),

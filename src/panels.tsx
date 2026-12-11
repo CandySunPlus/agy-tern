@@ -3547,7 +3547,7 @@ export function renderActivePanel(ctx: PanelRenderContext): JSX.Element {
             { k: 'Frontend approvals', v: 'One-time allow or deny only; never automatic' },
           ]} />
           <text wrap="word">Existing agy rules can run tools without another prompt. Plan mode does not prove read-only access.</text>
-          <text wrap="word">No permission bypass flag is enabled. This frontend does not provide filesystem or terminal RPC.</text>
+          <text wrap="word">{ctx.options.yolo ? 'YOLO requested for this run through official agy; --sandbox remains enabled. Frontend permission prompts still require an answer.' : 'No permission bypass flag is enabled. This frontend does not provide filesystem or terminal RPC.'}</text>
         </col>
       </scroll>}
       {currentPanel.kind === 'rename' && <text wrap="word">Local to agy-tern; does not rename the conversation in Antigravity. Up to 160 characters. Leave empty to use agy’s title.</text>}

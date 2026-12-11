@@ -5,6 +5,8 @@ import { spawn } from 'node:child_process';
 import { buildFallbackAgyArgs, CLI_HELP, parseCliArgs } from './cli-args';
 import { buildSpawnSpec, defaultTernConfigDir, shouldDropToShellOnQuit, spawnInteractiveShell } from './platform';
 import type { ChatLaunchState } from './ui';
+import { approvedProjectMcp, inspectProjectMcp } from './project-mcp';
+import { requireYoloSupport } from './yolo';
 import { mergeLaunchWithWorkspaceProfile, WorkspaceProfilesStore } from './workspace-profiles';
 
 interface ProbeOutput {
@@ -169,6 +171,12 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (parsed.inspectProjectMcp) {
+    const config = inspectProjectMcp(parsed);
+    console.log(JSON.stringify({ fingerprint: config.fingerprint ?? null, servers: config.summary }, null, 2));
+    return;
+  }
+
   const executable = Bun.which(parsed.agy ?? 'agy');
   if (!executable) throw new Error('Official agy executable not found. Install Antigravity CLI or pass --agy /path/to/agy.');
 
@@ -250,6 +258,8 @@ async function main(): Promise<void> {
     return;
   }
 
+  const projectServers = approvedProjectMcp(parsed);
+
   const profileStore = new WorkspaceProfilesStore();
   const savedWorkspaceProfile = profileStore.getSync(parsed.cwd);
   const effectiveParsed = mergeLaunchWithWorkspaceProfile(
@@ -278,6 +288,9 @@ async function main(): Promise<void> {
     const result = await runNativeChat({
       cwd: effectiveParsed.cwd,
       executable,
+      ...(parsed.yolo ? { yolo: true } : {}),
+      ...(parsed.projectMcpConfig ? { projectMcpConfig: parsed.projectMcpConfig } : {}),
+      ...(parsed.approveProjectMcp ? { approveProjectMcp: parsed.approveProjectMcp } : {}),
       ...(effectiveParsed.additionalDirectories.length ? { additionalDirectories: effectiveParsed.additionalDirectories } : {}),
       ...(effectiveParsed.agentName ? { agentName: effectiveParsed.agentName } : {}),
       ...(effectiveParsed.appendSystemPrompt !== undefined ? { appendSystemPrompt: effectiveParsed.appendSystemPrompt } : {}),
@@ -300,6 +313,10 @@ async function main(): Promise<void> {
         ...(result.previousSessionId ? ['--conversation', result.previousSessionId] : []),
       ];
       console.error(`\n[agy-tern] ${result.reason}. Exit official agy (/exit or Ctrl+C) to return to agy-tern.\n`);
+      if (parsed.yolo) {
+        await requireYoloSupport(executable, parsed.cwd, false);
+        handoffArgs.push('--dangerously-skip-permissions');
+      }
       await runOfficialAgyInteractive(handoffArgs);
       process.exitCode = undefined;
       launch = {
@@ -334,6 +351,8 @@ async function main(): Promise<void> {
     };
   }
 
+  if (projectServers.length) throw new Error('Project MCP injection requires native ACP chat in Tern. Official UI fallback cannot carry the approved project definitions.');
+  if (parsed.yolo) await requireYoloSupport(executable, parsed.cwd, false);
   console.error('Tern Surface Protocol unavailable; opening the official agy UI.');
   process.exitCode = await runOfficialAgyInteractive(buildFallbackAgyArgs(parsed));
 }

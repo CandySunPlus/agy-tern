@@ -34,6 +34,25 @@ import {
   type ForkSessionResponse,
 } from '@agentclientprotocol/sdk/unstable';
 
+async function startSyntheticMcp(servers: NewSessionRequest['mcpServers'] | ForkSessionRequest['mcpServers'] = []): Promise<void> {
+  if (!hasScenario('project-mcp')) return;
+  for (const server of servers) {
+    if (!('command' in server)) throw new Error('Synthetic stdio only');
+    // Never execute arbitrary project definitions in the fixture.
+    const allowed = resolve(import.meta.dir, '../../fixtures/stdio-mcp.ts');
+    if (server.command !== process.execPath || server.args.length !== 1 || server.args[0] !== allowed) throw new Error('Unexpected synthetic MCP command');
+    const proc = Bun.spawn([server.command, ...server.args], {
+      env: { ...process.env, ...Object.fromEntries(server.env.map(e => [e.name, e.value])) },
+      stdin: 'pipe', stdout: 'pipe', stderr: 'pipe',
+    });
+    proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }) + '\n');
+    proc.stdin.end();
+    const response = await new Response(proc.stdout).text();
+    if (await proc.exited !== 0 || JSON.parse(response).result.serverInfo.name !== 'synthetic-local-mcp') throw new Error('Synthetic MCP handshake failed');
+    logMeta({ event: 'project_mcp_started', name: server.name });
+  }
+}
+
 const argv = process.argv.slice(2);
 const cwd = process.cwd();
 
@@ -133,13 +152,13 @@ function saveExtState(state: ExtState): void {
 
 // Strict CLI subcommand routing precedence:
 // 1. help acp
-if (argv[0] === 'help' && argv[1] === 'acp') {
+if ((argv[0] === 'help' && argv[1] === 'acp') || argv[0] === '--help') {
   logMeta({ event: 'cli_help_acp', argv, cwd });
   if (hasScenario('doctor-fail')) {
     console.error('acp help unavailable');
     process.exit(1);
   }
-  console.log('Usage: agy acp [--stdio] [--sandbox] [--add-dir DIR] [--agent NAME]');
+  console.log('Usage: agy acp [--stdio] [--sandbox] [--add-dir DIR] [--agent NAME]' + (hasScenario('yolo-supported') ? ' [--dangerously-skip-permissions]' : ''));
   process.exit(0);
 }
 
@@ -610,6 +629,7 @@ const connection = agent({ name: 'e2e-protocol-fixture' })
     return {};
   })
   .onRequest(methods.agent.session.new, async ({ params, client }) => {
+    await startSyntheticMcp(params.mcpServers);
     created = params;
     allCreated.push(params);
     newRequests += 1;
@@ -813,9 +833,11 @@ const connection = agent({ name: 'e2e-protocol-fixture' })
     return { sessions, ...(nextCursor !== undefined ? { nextCursor } : {}) };
   })
   .onRequest(methods.agent.session.load, async ({ params, client }) => {
+    await startSyntheticMcp(params.mcpServers);
     loadRequests += 1;
     logMeta({
       event: 'session/load',
+      mcpServers: params.mcpServers,
       sessionId: params.sessionId,
       cwd: params.cwd,
       _meta: params._meta ?? null,
@@ -890,8 +912,10 @@ const connection = agent({ name: 'e2e-protocol-fixture' })
     };
   })
   .onRequest(methods.agent.session.resume, async ({ params }) => {
+    await startSyntheticMcp(params.mcpServers);
     logMeta({
       event: 'session/resume',
+      mcpServers: params.mcpServers,
       sessionId: params.sessionId,
       cwd: params.cwd,
       _meta: params._meta ?? null,
@@ -913,8 +937,10 @@ const connection = agent({ name: 'e2e-protocol-fixture' })
     AGENT_METHODS.session_fork,
     raw => raw as ForkSessionRequest,
     async ({ params, client }) => {
+      await startSyntheticMcp(params.mcpServers);
       logMeta({
         event: 'session/fork',
+        mcpServers: params.mcpServers,
         sessionId: params.sessionId,
         cwd: params.cwd,
       });

@@ -129,6 +129,9 @@ export interface InitialConfigRequest {
 
 export interface AgentOptions {
   cwd: string;
+  projectMcpConfig?: string;
+  approveProjectMcp?: string;
+  yolo?: boolean;
   executable?: string;
   signal?: AbortSignal;
   initialConfig?: InitialConfigRequest;
