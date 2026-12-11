@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
 import { open, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, isAbsolute, join, resolve, sep, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify, stripVTControlCharacters } from 'node:util';
 import type { ToolStep } from './model';
+import type { McpProcessCommand } from './project-mcp';
 import { compactToolHeaderText, extractToolLiveOutput, summarizeToolCall } from './ui-format';
 
 const execFileAsync = promisify(execFile);
@@ -90,7 +91,41 @@ export function isMcpHelperCommand(commandLine: string): boolean {
   return false;
 }
 
-function collectDescendantProcesses(rows: readonly RawPsRow[], rootPid: number): LiveProcessInfo[] {
+function splitObservedCommand(commandLine: string, windows: boolean): string[] | undefined {
+  if (!windows) {
+    // POSIX ps flattens argv and cannot reliably identify quoting or embedded spaces.
+    return /["']/.test(commandLine) ? undefined : commandLine.split(/\s+/);
+  }
+  // Win32_Process supplies the original Windows command line. Accept simple quoted
+  // paths and args, leaving embedded or escaped quotes to the compatibility fallback.
+  const token = /(?:"([^"]*)"|([^\s"]+))(?:\s+|$)/gy;
+  const args: string[] = [];
+  while (token.lastIndex < commandLine.length) {
+    const match = token.exec(commandLine);
+    if (!match || match[1]?.endsWith('\\')) return undefined;
+    args.push(match[1] ?? match[2]!);
+  }
+  return args;
+}
+
+function matchConfiguredMcp(commandLine: string, definitions: readonly McpProcessCommand[], windows: boolean): McpProcessCommand | undefined {
+  if (!definitions.length) return undefined;
+  const [executable, ...args] = splitObservedCommand(commandLine, windows) ?? [];
+  if (!executable) return undefined;
+  const paths = windows ? win32 : { basename, isAbsolute };
+  const normalizeExecutable = (token: string) => windows ? token.toLowerCase().replace(/\.exe$/, '') : token;
+  const actual = normalizeExecutable(executable);
+  return definitions.find(def => {
+    const command = normalizeExecutable(def.command);
+    if (!command || def.args.length !== args.length || !def.args.every((arg, i) => arg === args[i])) return false;
+    const bare = paths.basename(command) === command;
+    // An argument-less bare executable is too broad (for example, a Node REPL).
+    if (bare && !args.length) return false;
+    return actual === command || (bare && paths.isAbsolute(actual) && paths.basename(actual) === command);
+  });
+}
+
+function collectDescendantProcesses(rows: readonly RawPsRow[], rootPid: number, commands: readonly McpProcessCommand[], windows = false): LiveProcessInfo[] {
   const byParent = new Map<number, RawPsRow[]>();
   for (const row of rows) {
     const list = byParent.get(row.ppid);
@@ -106,7 +141,10 @@ function collectDescendantProcesses(rows: readonly RawPsRow[], rootPid: number):
     for (const child of byParent.get(parentPid) ?? []) {
       if (seen.has(child.pid)) continue;
       seen.add(child.pid);
-      const isMcp = inMcpSubtree || isMcpHelperCommand(child.commandLine);
+      const configured = inMcpSubtree ? undefined : matchConfiguredMcp(child.commandLine, commands, windows);
+      const isMcp = inMcpSubtree || Boolean(configured) || isMcpHelperCommand(child.commandLine);
+      const mcpLabel = configured && /^[a-z0-9_.-]{1,64}$/i.test(configured.name)
+        ? `MCP helper · ${configured.name}` : 'MCP helper';
       queue.push({ pid: child.pid, inMcpSubtree: isMcp });
       descendants.push({
         pid: child.pid,
@@ -114,8 +152,8 @@ function collectDescendantProcesses(rows: readonly RawPsRow[], rootPid: number):
         pgid: child.pgid,
         stat: child.stat,
         elapsed: child.elapsed,
-        commandLine: child.commandLine,
-        summary: summarizeProcessCommand(child.commandLine),
+        commandLine: isMcp ? mcpLabel : child.commandLine,
+        summary: isMcp ? mcpLabel : summarizeProcessCommand(child.commandLine),
         category: isMcp ? 'mcp' : 'session',
       });
     }
@@ -125,7 +163,7 @@ function collectDescendantProcesses(rows: readonly RawPsRow[], rootPid: number):
 }
 
 /** Parse POSIX `ps -eo pid=,ppid=,pgid=,stat=,etime=,args=` output into strict descendants of `rootPid`. */
-export function parseDescendantPsOutput(rawPs: string, rootPid: number): LiveProcessInfo[] {
+export function parseDescendantPsOutput(rawPs: string, rootPid: number, commands: readonly McpProcessCommand[] = []): LiveProcessInfo[] {
   if (!Number.isInteger(rootPid) || rootPid <= 0 || !rawPs.trim()) return [];
   const rows: RawPsRow[] = [];
   for (const rawLine of rawPs.split(/\r?\n/)) {
@@ -140,12 +178,12 @@ export function parseDescendantPsOutput(rawPs: string, rootPid: number): LivePro
     const elapsed = match[5]!;
     const commandLine = match[6]!.trim();
     if (!Number.isInteger(pid) || pid <= 0 || !commandLine) continue;
-    if (/^(?:\/bin\/|\/usr\/bin\/)?ps\s+-eo\b/.test(commandLine)) continue;
+    if (/^(?:\/bin\/|\/usr\/bin\/)?ps\s+(?:-ww\s+)?-eo\b/.test(commandLine)) continue;
     if (stat.startsWith('Z')) continue;
     rows.push({ pid, ppid, pgid, stat, elapsed, commandLine });
   }
 
-  return collectDescendantProcesses(rows, rootPid);
+  return collectDescendantProcesses(rows, rootPid, commands);
 }
 
 function formatElapsedSince(rawCreationDate: unknown, nowMs: number): string {
@@ -179,6 +217,7 @@ export function parseWindowsProcessJson(
   rawJson: string,
   rootPid: number,
   nowMs = Date.now(),
+  commands: readonly McpProcessCommand[] = [],
 ): LiveProcessInfo[] {
   if (!Number.isInteger(rootPid) || rootPid <= 0 || !rawJson.trim()) return [];
   let parsed: unknown;
@@ -206,11 +245,11 @@ export function parseWindowsProcessJson(
       commandLine,
     });
   }
-  return collectDescendantProcesses(rows, rootPid);
+  return collectDescendantProcesses(rows, rootPid, commands, true);
 }
 
 /** List active child processes strictly descending from the spawned `agy` subprocess PID. */
-export async function listLiveChildProcesses(rootPid: number | undefined): Promise<LiveProcessInfo[]> {
+export async function listLiveChildProcesses(rootPid: number | undefined, commands: readonly McpProcessCommand[] = []): Promise<LiveProcessInfo[]> {
   if (rootPid === undefined || !Number.isInteger(rootPid) || rootPid <= 0) return [];
   if (process.platform === 'win32') {
     for (const psExe of ['pwsh.exe', 'powershell.exe']) {
@@ -220,7 +259,7 @@ export async function listLiveChildProcesses(rootPid: number | undefined): Promi
           ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_PROCESS_QUERY],
           { timeout: 2_500, maxBuffer: 1024 * 1024, encoding: 'utf8', windowsHide: true },
         );
-        return parseWindowsProcessJson(stdout, rootPid);
+        return parseWindowsProcessJson(stdout, rootPid, Date.now(), commands);
       } catch {
         // Try next PowerShell host if present.
       }
@@ -230,10 +269,10 @@ export async function listLiveChildProcesses(rootPid: number | undefined): Promi
   try {
     const { stdout } = await execFileAsync(
       'ps',
-      ['-eo', 'pid=,ppid=,pgid=,stat=,etime=,args='],
+      ['-ww', '-eo', 'pid=,ppid=,pgid=,stat=,etime=,args='],
       { timeout: 1_500, maxBuffer: 512 * 1024, encoding: 'utf8' },
     );
-    return parseDescendantPsOutput(stdout, rootPid);
+    return parseDescendantPsOutput(stdout, rootPid, commands);
   } catch {
     return [];
   }
@@ -244,21 +283,30 @@ export async function killLiveChildProcess(
   rootPid: number | undefined,
   targetPid: number,
   signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM',
+  commands: readonly McpProcessCommand[] = [],
 ): Promise<void> {
   if (rootPid === undefined || !Number.isInteger(rootPid) || rootPid <= 0) {
     throw new Error('Antigravity subprocess is not active.');
   }
-  const active = await listLiveChildProcesses(rootPid);
+  const active = await listLiveChildProcesses(rootPid, commands);
   const target = active.find(proc => proc.pid === targetPid);
   if (!target) {
     throw new Error(`Process ${targetPid} is no longer running under this agy session.`);
   }
+  if (target.category === 'mcp') throw new Error('MCP helpers are managed by agy.');
   if (target.pid === rootPid) {
     throw new Error('Refusing to signal the main agy ACP subprocess directly; use Esc/Stop instead.');
   }
   try {
     if (process.platform === 'win32') {
       if (signal === 'SIGKILL') {
+        const parents = new Map(active.map(proc => [proc.pid, proc.ppid]));
+        for (const proc of active) {
+          if (proc.category !== 'mcp') continue;
+          for (let ppid: number | undefined = proc.ppid; ppid !== undefined; ppid = parents.get(ppid)) {
+            if (ppid === target.pid) throw new Error('Process tree includes MCP helpers managed by agy.');
+          }
+        }
         try {
           await execFileAsync('taskkill.exe', ['/PID', String(target.pid), '/T', '/F'], {
             timeout: 2_500,
@@ -273,6 +321,9 @@ export async function killLiveChildProcess(
       return;
     }
     if (target.pgid === target.pid && target.pgid !== process.pid) {
+      if (active.some(p => p.category === 'mcp' && p.pgid === target.pgid)) {
+        throw new Error('Process group includes MCP helpers managed by agy.');
+      }
       process.kill(-target.pid, signal);
     } else {
       process.kill(target.pid, signal);

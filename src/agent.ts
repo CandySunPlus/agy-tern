@@ -48,7 +48,7 @@ import type {
   TurnUsage,
 } from './contracts';
 import pkg from '../package.json';
-import { approvedProjectMcp } from './project-mcp';
+import { approvedProjectMcp, readNativeMcpProcessCommands, type McpProcessCommand } from './project-mcp';
 import { isPermissionBypassMode, requireYoloSupport } from './yolo';
 
 const STARTUP_TIMEOUT_MS = 90_000;
@@ -201,6 +201,7 @@ export async function readAcpLogDiagnostics(
 }
 
 interface PendingSession {
+  mcpCommands?: McpProcessCommand[];
   targetId?: string;
   updates: SessionNotification[];
 }
@@ -458,6 +459,8 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
   if (options.signal?.aborted) throw asError(options.signal.reason);
   approvedProjectMcp(options);
   if (options.yolo) await requireYoloSupport(executable, cwd, true, options.signal);
+  const nativeMcpCommands = readNativeMcpProcessCommands();
+  let mcpProcessCommands: readonly McpProcessCommand[] = nativeMcpCommands;
   events.connectionStage?.('spawning');
   const processGroup = process.platform !== 'win32';
   const acpArgs = [
@@ -653,6 +656,12 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
     };
   }
 
+  function projectMcpForRequest(staged: PendingSession) {
+    const servers = approvedProjectMcp(options);
+    staged.mcpCommands = servers.map(({ name, command, args }) => ({ name, command, args }));
+    return servers;
+  }
+
   function commitSession(
     targetId: string,
     configOptions: SessionConfigOption[],
@@ -674,6 +683,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
       if (changes) nextMetadata = { ...nextMetadata, ...changes };
     }
     sessionId = targetId;
+    mcpProcessCommands = [...nativeMcpCommands, ...(staged.mcpCommands ?? [])];
     metadata = nextMetadata;
     pendingSession = undefined;
     turnCancelled = false;
@@ -956,7 +966,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
     }
     const session = await connection.agent.request(methods.agent.session.new, {
       cwd,
-      mcpServers: approvedProjectMcp(options),
+      mcpServers: projectMcpForRequest(startupSession),
       ...addDirParam,
       ...systemPromptMetaParam,
     });
@@ -1105,17 +1115,17 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
     lifecycleMutation = sessionRequest(async (requestOptions) => {
       if (mode === 'load' && targetId !== undefined) {
         const response = await agentConnection.agent.request(methods.agent.session.load, {
-          sessionId: targetId, cwd, mcpServers: approvedProjectMcp(options), ...addDirParam, ...systemPromptMetaParam,
+          sessionId: targetId, cwd, mcpServers: projectMcpForRequest(staged), ...addDirParam, ...systemPromptMetaParam,
         }, requestOptions);
         commitSession(targetId, response?.configOptions ?? [], staged, parseTier(response?._meta), parseAvailableModels(response));
       } else if (mode === 'resume' && targetId !== undefined) {
         const response = await agentConnection.agent.request(methods.agent.session.resume, {
-          sessionId: targetId, cwd, mcpServers: approvedProjectMcp(options), ...addDirParam, ...systemPromptMetaParam,
+          sessionId: targetId, cwd, mcpServers: projectMcpForRequest(staged), ...addDirParam, ...systemPromptMetaParam,
         }, requestOptions);
         commitSession(targetId, response?.configOptions ?? [], staged, parseTier(response?._meta), parseAvailableModels(response));
       } else {
         const response = await agentConnection.agent.request(methods.agent.session.new, {
-          cwd, mcpServers: approvedProjectMcp(options), ...addDirParam, ...systemPromptMetaParam,
+          cwd, mcpServers: projectMcpForRequest(staged), ...addDirParam, ...systemPromptMetaParam,
         }, requestOptions);
         if (typeof response?.sessionId !== 'string' || !response.sessionId) {
           throw new Error('Invalid Antigravity ACP session/new response: missing sessionId.');
@@ -1158,7 +1168,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
       const params = {
         sessionId: sourceId,
         cwd,
-        mcpServers: approvedProjectMcp(options),
+        mcpServers: projectMcpForRequest(staged),
         ...addDirParam,
         ...systemPromptMetaParam,
       } as ForkSessionRequest;
@@ -1361,6 +1371,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
 
   return {
     get pid() { return exited ? undefined : child.pid; },
+    get mcpProcessCommands() { return mcpProcessCommands; },
     get sessionId() { return sessionId; },
     get metadata() { return metadata; },
     get lastTurnUsage() { return lastTurnUsage; },

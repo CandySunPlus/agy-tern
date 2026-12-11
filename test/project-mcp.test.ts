@@ -111,6 +111,8 @@ test('new, load, resume, fork and reopened connections inject approved stdio, re
     await session.resumeSession!('e2e-session-2');
     await session.forkSession!();
     await session.newSession();
+    const monitored = [{ name: 'local', command: definition.command, args: definition.args }];
+    expect(session.mcpProcessCommands).toEqual(monitored);
     const baseline = (await readFile(log, 'utf8')).trim().split('\n').map(s => JSON.parse(s));
     const lifecycle = baseline.filter(r => ['session/new', 'session/load', 'session/resume', 'session/fork'].includes(r.event));
     expect(lifecycle).toHaveLength(5);
@@ -119,6 +121,7 @@ test('new, load, resume, fork and reopened connections inject approved stdio, re
     expect(baseline.filter(r => r.event === 'session/set_config_option')).toEqual([]);
     await writeFile(join(iso.cwd, '.agents/mcp_config.json'), json({ ...definition, env: { SYNTHETIC_CHANGED: 'local-only' } }));
     for (const change of [() => session!.newSession(), () => session!.loadSession('e2e-session-1'), () => session!.resumeSession!('e2e-session-2'), () => session!.forkSession!()]) await expect(change()).rejects.toThrow('not approved');
+    expect(session.mcpProcessCommands).toEqual(monitored);
     const afterRejection = (await readFile(log, 'utf8')).trim().split('\n').map(s => JSON.parse(s));
     expect(afterRejection.filter(r => r.event === 'project_mcp_started')).toHaveLength(5);
     await session.close();
@@ -132,6 +135,7 @@ test('new, load, resume, fork and reopened connections inject approved stdio, re
     const clean = await createIsolatedEnv();
     cleanups.push(() => clean.cleanup());
     session = await connectAgent({ ...updated, cwd: clean.cwd }, events);
+    expect(session.mcpProcessCommands).toEqual([]);
     await session.prompt('inspect');
     const records = (await readFile(log, 'utf8')).trim().split('\n').map(s => JSON.parse(s));
     expect(records.filter(r => r.event === 'session/new').at(-1).params.mcpServers).toEqual([]);

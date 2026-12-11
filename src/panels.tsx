@@ -1842,7 +1842,7 @@ function renderTasksPicker(ctx: PanelRenderContext): JSX.Element {
     : undefined;
 
   const requestKillSelected = (proc: LiveProcessInfo | undefined): void => {
-    if (!proc || !ctx.onKillProcess) return;
+    if (proc?.category !== 'session' || !ctx.onKillProcess) return;
     ctx.onOpenPanel({
       kind: 'confirm',
       title: `Kill child process PID ${proc.pid}?`,
@@ -1926,7 +1926,7 @@ function renderTasksPicker(ctx: PanelRenderContext): JSX.Element {
     preview={highlighted ? 'below' : 'none'}
     actions={[
       { id: 'refresh', label: 'Refresh' },
-      ...(ctx.onKillProcess ? [{ id: 'kill', label: selectedProc ? `Kill PID ${selectedProc.pid}` : 'Kill process', disabled: !selectedProc ? (true as const) : undefined }] : []),
+      ...(ctx.onKillProcess && selectedProc?.category === 'session' ? [{ id: 'kill', label: `Kill PID ${selectedProc.pid}` }] : []),
       ...(ctx.busy ? [{ id: 'stopTurn', label: ctx.cancelling ? 'Stopping...' : 'Stop active turn', disabled: ctx.cancelling ? (true as const) : undefined }] : []),
       { id: 'close', label: 'Close', keys: ['esc'] },
       { id: 'inspect', label: 'Live output', primary: true, keys: ['enter'], disabled: !highlighted ? (true as const) : undefined },
@@ -2000,11 +2000,11 @@ function renderTaskInspectOverlay(
       <button keys={['esc']} variant="quiet" onClick={() => ctx.onOpenPanel({ kind: 'tasks' })}>Back</button>
     </row>}
     foot={<row gap="xs" justify="between" align="center" wrap>
-      <text><span s="muted">Up/Down/PgUp/PgDn scroll · c copy · k kill process · Esc back to /tasks</span></text>
+      <text><span s="muted">Up/Down/PgUp/PgDn scroll · c copy{liveProc?.category === 'session' ? ' · k kill process' : ''} · Esc back to /tasks</span></text>
       <row gap="xs">
         {ctx.onRefreshLiveProcesses && <button size="sm" variant="quiet" onClick={ctx.onRefreshLiveProcesses}>Refresh</button>}
         <button size="sm" variant="quiet" icon="copy" onClick={() => ctx.onCopy(liveOutputText || detailText)}>Copy output</button>
-        {liveProc && ctx.onKillProcess && <>
+        {liveProc?.category === 'session' && ctx.onKillProcess && <>
           <button size="sm" variant="danger" icon="stop" onClick={() => ctx.onOpenPanel({
             kind: 'confirm',
             title: `Kill child process PID ${liveProc.pid}?`,

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { McpServerStdio } from '@agentclientprotocol/sdk';
@@ -40,6 +40,48 @@ function parse(contents: Buffer): unknown {
   catch { throw new Error('Invalid project MCP JSON. Configuration contents are withheld.'); }
 }
 
+export type McpProcessCommand = Pick<McpServerStdio, 'name' | 'command' | 'args'>;
+
+function nativeGlobalMcpConfigPath(): string {
+  return join(homedir(), '.gemini', 'config', 'mcp_config.json');
+}
+
+/** Snapshot native stdio launch commands for monitoring. Malformed entries are ignored independently. */
+export function readNativeMcpProcessCommands(path = nativeGlobalMcpConfigPath()): McpProcessCommand[] {
+  const limit = 1024 * 1024;
+  try {
+    const fd = openSync(path, constants.O_RDONLY | (process.platform === 'win32' ? 0 : constants.O_NONBLOCK));
+    try {
+      const st = fstatSync(fd);
+      if (!st.isFile() || st.size > limit) return [];
+      const buffer = Buffer.alloc(st.size + 1);
+      let length = 0;
+      while (length < buffer.length) {
+        const count = readSync(fd, buffer, length, buffer.length - length, null);
+        if (!count) break;
+        length += count;
+      }
+      if (length !== st.size) return [];
+      const raw = parse(buffer.subarray(0, length));
+      if (!record(raw) || !record(raw.mcpServers)) return [];
+      const commands: McpProcessCommand[] = [];
+      for (const [name, value] of Object.entries(raw.mcpServers)) {
+        if (!record(value) || (value.disabled !== undefined && value.disabled !== false) || value.enabled === false ||
+            (value.type !== undefined && value.type !== 'stdio') || value.url !== undefined || value.serverUrl !== undefined ||
+            typeof value.command !== 'string' || !value.command.trim() || value.command.includes('\0')) continue;
+        const args = value.args === undefined ? [] : value.args;
+        if (!Array.isArray(args) || !args.every(arg => typeof arg === 'string' && !arg.includes('\0'))) continue;
+        commands.push({ name, command: value.command, args });
+      }
+      return commands;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return [];
+  }
+}
+
 /** Read only the project file and the native global MCP file for deduplication. Never writes either. */
 export function inspectProjectMcp(options: ProjectMcpOptions): { fingerprint?: string; servers: McpServerStdio[]; summary: Array<{ name: string; environmentNames: string[] }> } {
   const root = realpathSync(options.cwd);
@@ -65,7 +107,7 @@ export function inspectProjectMcp(options: ProjectMcpOptions): { fingerprint?: s
     throw new Error('Project MCP configuration is unavailable or outside the real workspace root.');
   }
   let servers = definitions(parse(contents));
-  const globalPath = join(homedir(), '.gemini', 'config', 'mcp_config.json');
+  const globalPath = nativeGlobalMcpConfigPath();
   try {
     if (realpathSync(globalPath) === file) throw new Error('Global MCP configuration cannot be used as a project file.');
     const globalRaw = parse(readFileSync(globalPath));

@@ -10,6 +10,7 @@ import type {
   SessionNotification,
   UsageUpdate,
 } from '@agentclientprotocol/sdk';
+import type { McpProcessCommand } from './project-mcp';
 
 export interface PermissionPrompt {
   id: string;
@@ -90,6 +91,7 @@ export interface TurnUsage {
 
 export interface AgentSession {
   readonly pid?: number;
+  readonly mcpProcessCommands?: readonly McpProcessCommand[];
   readonly sessionId: string;
   readonly metadata: AgentMetadata;
   readonly lastTurnUsage?: TurnUsage;

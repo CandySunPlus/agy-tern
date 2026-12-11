@@ -3012,7 +3012,9 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   }
 
   function refreshLiveProcesses(): void {
-    const pid = agent?.pid;
+    const activeAgent = agent;
+    const pid = activeAgent?.pid;
+    const commands = activeAgent?.mcpProcessCommands;
     if (!pid || quitting) {
       if (liveProcesses.length) {
         liveProcesses = [];
@@ -3029,7 +3031,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       .join('|');
     const logRefs = collectTaskLogRefs();
     void Promise.all([
-      listLiveChildProcesses(pid),
+      listLiveChildProcesses(pid, commands),
       Promise.all(logRefs.map(async ref => ({
         toolCallId: ref.toolCallId,
         tail: await readTaskLogTail(ref.logPath),
@@ -3037,6 +3039,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     ]).then(([procs, tails]) => {
       liveProcessesInFlight = false;
       if (quitting) return;
+      if (activeAgent !== agent || commands !== agent?.mcpProcessCommands) {
+        refreshLiveProcesses();
+        return;
+      }
       liveProcesses = procs;
       let logChanged = false;
       for (const item of tails) {
@@ -3102,8 +3108,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   }
 
   function killTaskProcess(proc: LiveProcessInfo, force = false): void {
-    if (quitting) return;
-    void killLiveChildProcess(agent?.pid, proc.pid, force ? 'SIGKILL' : 'SIGTERM')
+    if (quitting || proc.category === 'mcp') return;
+    void killLiveChildProcess(agent?.pid, proc.pid, force ? 'SIGKILL' : 'SIGTERM', agent?.mcpProcessCommands)
       .then(() => {
         if (quitting) return;
         showToast(force ? `Killed PID ${proc.pid} (SIGKILL)` : `Sent SIGTERM to PID ${proc.pid}`, proc.summary);
@@ -5910,6 +5916,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           }
           clearPermissions();
           clearElicitations();
+          refreshLiveProcesses();
           render();
         },
         update(notification) {
@@ -6049,6 +6056,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         clearSlowStartupHint();
         if (quitting) { await connected.close(); return; }
         agent = connected;
+        refreshLiveProcesses();
         agentConnecting = false;
         startupDetailHint = '';
         process.exitCode = undefined;
@@ -6245,7 +6253,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 if (!quitting) showToast(copied ? 'Copied to clipboard' : 'Clipboard utility unavailable', copied ? undefined : CLIPBOARD_UNAVAILABLE_HINT);
               });
             }
-          } else if (!key.ctrl && !key.meta && !key.alt && key.name === 'k' && resolvedProc) {
+          } else if (!key.ctrl && !key.meta && !key.alt && key.name === 'k' && resolvedProc?.category === 'session') {
             openPanel({
               kind: 'confirm',
               title: `Kill child process PID ${resolvedProc.pid}?`,
