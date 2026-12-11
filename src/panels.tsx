@@ -468,6 +468,7 @@ function renderPrefsPanel(ctx: PanelRenderContext): JSX.Element {
 
 function renderSelectConfigPicker(ctx: PanelRenderContext, option: Extract<SessionConfigOption, { type: 'select' }>): JSX.Element {
   const query = ctx.panelDraft.text.trim().toLowerCase();
+  const yoloModePicker = ctx.options.yolo && (option.category === 'mode' || option.id === 'mode');
   const groups = groupSelectConfigOptions(option);
   const visibleGroups = groups
     .filter(group => ctx.pickerTab === 'all' || group.id === ctx.pickerTab)
@@ -493,7 +494,7 @@ function renderSelectConfigPicker(ctx: PanelRenderContext, option: Extract<Sessi
     id: val.value,
     label: val.name,
     detail: val.description ?? (val.value !== val.name ? val.value : undefined),
-    badges: option.currentValue === val.value ? [{ text: 'Current', tone: 'success' }] : undefined,
+    badges: option.currentValue === val.value ? [{ text: yoloModePicker ? 'Current ACP mode' : 'Current', tone: 'success' }] : undefined,
     node: 'pv',
   }));
   const totalCount = groups.reduce((sum, group) => sum + group.options.length, 0);
@@ -512,7 +513,7 @@ function renderSelectConfigPicker(ctx: PanelRenderContext, option: Extract<Sessi
   const orchExecutor = ctx.agySettings?.orchestrator?.executor ?? DEFAULT_ORCHESTRATOR_EXECUTOR;
 
   return <picker key="picker" size={ctx.rLayout.panelSize} title={option.name} icon={isModelPicker ? 'model' : 'settings'}
-    subtitle={option.description ?? 'Options supplied by the active agy ACP session'}
+    subtitle={yoloModePicker ? 'YOLO active · Terminal sandbox off for this launch' : option.description ?? 'Options supplied by the active agy ACP session'}
     placeholder={`Search ${option.name.toLowerCase()}...`}
     query={ctx.panelDraft.text} cursor={ctx.panelDraft.cursor} onEdit={ctx.onEditPanelDraft}
     tabs={tabs} tab={tabs ? ctx.pickerTab : undefined}

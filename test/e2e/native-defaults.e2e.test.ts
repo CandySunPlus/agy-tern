@@ -40,6 +40,8 @@ test('formal CLI keeps current ACP model, thinking and mode despite saved histor
   const { iso, log } = await setup();
   const harness = await launch(iso, log);
   await status(harness, 'model=fixture-small, thought_level=medium, mode=default');
+  const mode = await harness.waitForNode(node => node.p['role'] === 'agy.composer.mode');
+  expect(mode.p['text']).toBe('Default');
   const seen = await records(log);
   expect(seen.filter(r => r.event === 'session/set_config_option')).toEqual([]);
   expect(seen.find(r => r.event === 'cli_acp')?.argv).toEqual(['acp', '--sandbox']);
@@ -82,6 +84,18 @@ test('explicit YOLO uses the official ACP flag without sandboxing or an ACP mode
   const seen = await records(log);
   expect(seen.find(r => r.event === 'cli_acp')?.argv).toEqual(['acp', '--dangerously-skip-permissions']);
   expect(seen.filter(r => r.event === 'session/set_config_option')).toEqual([]);
+
+  const mode = await harness.waitForNode(node => node.p['role'] === 'agy.composer.mode');
+  expect(mode.p['text']).toBe('YOLO');
+  harness.sendAction(mode.id, 'click');
+  const picker = await harness.waitForNode(node => node.k === 'picker' && node.p['title'] === 'Session mode');
+  expect(picker.p['subtitle']).toBe('YOLO active · Terminal sandbox off for this launch');
+  expect(picker.p['current']).toEqual(['default']);
+  expect(picker.p['items']).toEqual([
+    expect.objectContaining({ id: 'default', label: 'Default', badges: [{ text: 'Current ACP mode', tone: 'success' }] }),
+    expect.objectContaining({ id: 'plan', label: 'Plan' }),
+  ]);
+  harness.sendKey('esc');
   harness.sendText('/permissions');
   harness.sendKey('enter');
   await harness.waitForText('Off for this launch', 'layer');

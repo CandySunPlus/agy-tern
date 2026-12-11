@@ -335,7 +335,7 @@ Project servers are injected only into the ACP lifecycle request, never written 
 
 ### YOLO launch permissions
 
-Use `agy-tern --yolo` for one interactive launch. Official agy receives `--dangerously-skip-permissions`, skips most approvals, and turns off terminal sandboxing. Frontend prompts that agy still sends require an answer. Project MCP requires its own approval. The `YOLO` status and `/permissions` show the launch choice alongside the session mode reported by agy. [Antigravity permissions documentation](https://antigravity.google/docs/learn/permissions-and-unattended-runs/)
+Use `agy-tern --yolo` for one interactive launch. Official agy receives `--dangerously-skip-permissions`, skips most approvals, and turns off terminal sandboxing. Frontend prompts that agy still sends require an answer. Project MCP requires its own approval. The composer and status bar display `YOLO`, and the mode picker identifies the current ACP session mode separately. [Antigravity permissions documentation](https://antigravity.google/docs/learn/permissions-and-unattended-runs/)
 
 To enable YOLO for future interactive launches, open `/settings` → **Permissions & Sandbox** → **Start in YOLO by default**. You can also add `"defaultYolo": true` to the agy-tern user `prefs.json` under `$XDG_STATE_HOME/agy-tern/`, `~/.local/state/agy-tern/` by default (`%LOCALAPPDATA%\agy-tern\state` on Windows). The preference defaults to off and applies at the next launch. `--no-yolo` restores the sandbox for one launch. The preference applies across workspaces using this state directory. Project profiles and official agy settings cannot enable it.
 
