@@ -460,6 +460,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
   approvedProjectMcp(options, options.projectMcpApproval);
   const nativeMcpCommands = readNativeMcpProcessCommands();
   let mcpProcessCommands: readonly McpProcessCommand[] = nativeMcpCommands;
+  let projectMcpNames: readonly string[] = [];
   events.connectionStage?.('spawning');
   const processGroup = process.platform !== 'win32';
   const acpArgs = [
@@ -681,6 +682,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
       if (changes) nextMetadata = { ...nextMetadata, ...changes };
     }
     sessionId = targetId;
+    projectMcpNames = staged.mcpCommands?.map(({ name }) => name) ?? [];
     mcpProcessCommands = [...nativeMcpCommands, ...(staged.mcpCommands ?? [])];
     metadata = nextMetadata;
     pendingSession = undefined;
@@ -1335,6 +1337,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
       cancelPermissions();
       cancelElicitations();
       sessionId = '';
+      projectMcpNames = [];
       metadata = { configOptions: [], availableCommands: [] };
       events.metadata?.(metadata);
     }).catch((cause: unknown) => {
@@ -1370,6 +1373,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
   return {
     get pid() { return exited ? undefined : child.pid; },
     get mcpProcessCommands() { return mcpProcessCommands; },
+    get projectMcpNames() { return projectMcpNames; },
     get sessionId() { return sessionId; },
     get metadata() { return metadata; },
     get lastTurnUsage() { return lastTurnUsage; },

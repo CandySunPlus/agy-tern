@@ -322,7 +322,7 @@ For project stdio MCP, place a native JSON file at `<workspace>/.agents/mcp_conf
 }
 ```
 
-An interactive launch starts without a project MCP prompt. Review the local file before enabling it. Optional inspection lists server and environment variable names and starts no agent or MCP process.
+An interactive launch starts without a project MCP prompt. Review the local file before enabling it. Optional inspection shows whether the configuration exists, whether this workspace has matching saved approval, and the server and environment variable names. It starts no agent or MCP process.
 
 ```sh
 bun run /path/to/checkout/src/cli.tsx --cwd /path/to/workspace --inspect-project-mcp
@@ -333,6 +333,8 @@ bun run /path/to/checkout/src/cli.tsx --cwd /path/to/workspace --remember-projec
 `--trust-project-mcp` applies to one invocation. `--remember-project-mcp` saves approval for the real workspace, configuration path and current server definitions in the agy-tern user state directory under `project-mcp-trust/`. Use `--forget-project-mcp` to clear it for that workspace. Later launches load the project servers only while the saved approval matches. A change before a new launch leaves project servers off and allows chat to start. Every ACP new/load/resume/fork request revalidates the approved definitions, including commands, arguments and environment names and values. Values are forwarded literally to official agy. Executable contents and packages referenced by a definition remain the user's responsibility.
 
 Project servers are injected only into the ACP lifecycle request. Names already present in native `~/.gemini/config/mcp_config.json`, and identical stdio definitions under other global names, are excluded. An unreadable or invalid global MCP file stops project injection. Other global configuration, plugins and credentials stay inside agy. Explicit project MCP flags require Tern for injection. Normal official UI fallback and passthrough commands use agy's own configuration.
+
+In native chat, `/mcp` lists project servers sent to the active ACP session alongside user and plugin servers. Project entries are read-only in this panel and identify what was sent, independent of whether agy has successfully started the server.
 
 ### YOLO launch permissions
 

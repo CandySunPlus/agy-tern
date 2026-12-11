@@ -20,13 +20,13 @@ async function isolated(): Promise<IsolatedEnv> {
 async function inspection(iso: IsolatedEnv, args: string[] = []) {
   const result = await runCli(['--inspect-project-mcp', ...args], { isolatedEnv: iso });
   expect(result.exitCode).toBe(0);
-  return JSON.parse(result.stdout) as { servers: Array<{ name: string; environmentNames: string[] }> };
+  return JSON.parse(result.stdout) as { config: string; approval: string; servers: Array<{ name: string; environmentNames: string[] }> };
 }
 
 test('CLI inspection lists only server and environment names; default and YOLO launch without injecting project MCP', async () => {
   const iso = await isolated();
   const inspected = await inspection(iso);
-  expect(inspected).toEqual({ servers: [{ name: 'local', environmentNames: ['SYNTHETIC_GREETING'] }] });
+  expect(inspected).toEqual({ config: 'found', approval: 'not-saved', servers: [{ name: 'local', environmentNames: ['SYNTHETIC_GREETING'] }] });
   const shown = await runCli(['--inspect-project-mcp'], { isolatedEnv: iso });
   expect(shown.stdout).not.toContain('hello-local-only');
   expect(shown.stdout).not.toContain(mcpProgram);

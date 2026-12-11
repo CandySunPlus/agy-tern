@@ -92,6 +92,7 @@ export interface TurnUsage {
 export interface AgentSession {
   readonly pid?: number;
   readonly mcpProcessCommands?: readonly McpProcessCommand[];
+  readonly projectMcpNames?: readonly string[];
   readonly sessionId: string;
   readonly metadata: AgentMetadata;
   readonly lastTurnUsage?: TurnUsage;

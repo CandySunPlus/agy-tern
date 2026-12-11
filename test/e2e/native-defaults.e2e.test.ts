@@ -66,12 +66,27 @@ test('approved project stdio reaches native CLI ACP and is started by the harmle
   const { iso, log } = await setup();
   await mkdir(join(iso.cwd, '.agents'));
   await writeFile(join(iso.cwd, '.agents/mcp_config.json'), JSON.stringify({ mcpServers: { local: { command: process.execPath, args: [mcpProgram] } } }));
-  const harness = await launch(iso, log, ['--trust-project-mcp'], 'project-mcp');
+  const harness = await launch(iso, log, ['--yolo', '--remember-project-mcp'], 'project-mcp');
   await status(harness, 'model=fixture-small');
   const seen = await records(log);
   expect(seen.find(r => r.event === 'session/new')?.params.mcpServers).toEqual([{ name: 'local', command: process.execPath, args: [mcpProgram], env: [] }]);
   expect(seen.filter(r => r.event === 'project_mcp_started')).toHaveLength(1);
   expect(seen.filter(r => r.event === 'cli_mcp')).toEqual([]);
+
+  harness.sendText('/mcp');
+  harness.sendKey('enter');
+  const picker = await harness.waitForNode(node => node.k === 'picker' && node.p['title'] === 'MCP servers (/mcp)'
+    && node.p['state'] === 'ready' && JSON.stringify(node.p['items']).includes('mcp-server-fetch'));
+  expect(picker.p['items']).toContainEqual(expect.objectContaining({ id: 'local', label: 'local', badges: [
+    { text: 'stdio', tone: 'neutral' }, { text: 'Project', tone: 'info' }, { text: 'Sent to ACP', tone: 'neutral' },
+  ] }));
+  expect(JSON.stringify(picker.p)).not.toContain(mcpProgram);
+  harness.sendSelect(picker.id, 'local');
+  const selected = await harness.waitForNode(node => node.id === picker.id && node.p['selected'] === 'local');
+  expect(selected.p['actions']).not.toContainEqual(expect.objectContaining({ id: 'remove' }));
+  expect(selected.p['actions']).toContainEqual(expect.objectContaining({ id: 'toggle', disabled: true }));
+  harness.sendActivate(picker.id, 'local');
+  expect((await records(log)).filter(r => r.event === 'cli_mcp').map(r => r.argv)).toEqual([['mcp', 'list']]);
 });
 
 test('remembered project MCP is loaded in that workspace only and stops after config changes or revocation', async () => {
@@ -103,8 +118,13 @@ test('remembered project MCP is loaded in that workspace only and stops after co
   const saved = await readFile(join(trustDirectory, entry), 'utf8');
   expect(saved).not.toContain(mcpProgram);
   expect(saved).not.toContain('synthetic-value');
+  const inspection = await runCli(['--inspect-project-mcp'], { isolatedEnv: iso });
+  expect(JSON.parse(inspection.stdout)).toEqual({ config: 'found', approval: 'approved',
+    servers: [{ name: 'local', environmentNames: ['FIXTURE_SECRET'] }] });
 
   await writeFile(file, json.replace('synthetic-value', 'synthetic-change'));
+  const afterChange = await runCli(['--inspect-project-mcp'], { isolatedEnv: iso });
+  expect(JSON.parse(afterChange.stdout).approval).toBe('changed');
   const changed = await launch(iso, log, ['--yolo'], 'project-mcp');
   await status(changed, 'model=fixture-small');
   await changed.close();

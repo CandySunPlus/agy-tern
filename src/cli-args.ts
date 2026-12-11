@@ -29,7 +29,7 @@ Usage: agy-tern [--cwd DIRECTORY] [--add-dir DIRECTORY]... [--agy EXECUTABLE]
   --yolo                   Start official agy with permission bypass and terminal sandboxing off
   --no-yolo                Request terminal sandboxing for this run, overriding the user default
   --project-mcp-config PATH Project stdio MCP JSON inside the real workspace root (default .agents/mcp_config.json)
-  --inspect-project-mcp    List project MCP servers and environment names without starting agy
+  --inspect-project-mcp    Show project MCP approval, server names and environment names without starting agy
   --trust-project-mcp      Load the reviewed project MCP configuration for this interactive run
   --remember-project-mcp   Load and remember the reviewed MCP configuration for this workspace
   --forget-project-mcp     Remove the saved project MCP approval without starting agy

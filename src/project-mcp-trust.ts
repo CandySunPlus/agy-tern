@@ -28,14 +28,25 @@ export async function rememberProjectMcp(config: ProjectMcpConfiguration, reques
   }
 }
 
-export async function loadProjectMcpTrust(cwd: string): Promise<{ path: string; config: ProjectMcpConfiguration } | undefined> {
+type ProjectMcpTrust =
+  | { status: 'approved'; path: string; config: ProjectMcpConfiguration }
+  | { status: 'changed' | 'invalid-config'; path: string }
+  | { status: 'not-saved' | 'invalid-approval' };
+
+export async function loadProjectMcpTrust(cwd: string): Promise<ProjectMcpTrust> {
+  let saved: { path: string; definition: string };
   try {
-    const remembered = JSON.parse(await readFile(approvalFile(realpathSync(cwd)), 'utf8'));
-    if (typeof remembered?.path !== 'string' || !remembered.path || typeof remembered.definition !== 'string') return;
-    const config = readProjectMcp({ cwd, projectMcpConfig: remembered.path });
-    if (config && definitionDigest(config) === remembered.definition) return { path: remembered.path, config };
+    saved = JSON.parse(await readFile(approvalFile(realpathSync(cwd)), 'utf8'));
+  } catch (error) {
+    return { status: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'not-saved' : 'invalid-approval' };
+  }
+  if (typeof saved?.path !== 'string' || !saved.path || typeof saved.definition !== 'string') return { status: 'invalid-approval' };
+  try {
+    const config = readProjectMcp({ cwd, projectMcpConfig: saved.path });
+    if (config && definitionDigest(config) === saved.definition) return { status: 'approved', path: saved.path, config };
+    return { status: 'changed', path: saved.path };
   } catch {
-    // A missing or unreadable approval must leave project servers off and allow chat to start.
+    return { status: 'invalid-config', path: saved.path };
   }
 }
 

@@ -1337,6 +1337,7 @@ function renderMcpPicker(ctx: PanelRenderContext): JSX.Element {
         : (server.target || server.type),
       badges: [
         { text: server.type, tone: 'neutral' as const },
+        ...(server.source === 'project' ? [{ text: 'Project', tone: 'info' as const }] : []),
         ...(server.pluginName ? [{ text: `plugin:${server.pluginName}`, tone: 'info' as const }] : []),
         ...(server.authHint === 'auth-needed'
           ? [{ text: 'Auth needed', tone: 'warn' as const }]
@@ -1344,12 +1345,15 @@ function renderMcpPicker(ctx: PanelRenderContext): JSX.Element {
             ? [{ text: 'Authed', tone: 'info' as const }]
             : []),
         ...(toolCount > 0 ? [{ text: `${toolCount} tool${toolCount === 1 ? '' : 's'}`, tone: 'neutral' as const }] : []),
-        { text: server.status, tone: server.status === 'enabled' ? 'success' as const : 'muted' as const },
+        server.source === 'project'
+          ? { text: 'Sent to ACP', tone: 'neutral' as const }
+          : { text: server.status, tone: server.status === 'enabled' ? 'success' as const : 'muted' as const },
       ],
       node: 'pv',
     };
   });
-  const canToggle = !!highlighted && !ctx.extLoading;
+  const projectSelected = highlighted?.source === 'project';
+  const canToggle = !!highlighted && !projectSelected && !ctx.extLoading;
   const targetEnabled = highlighted?.status !== 'enabled';
   const canRemove = canToggle && !highlighted?.pluginName;
   const canSetToken = !!highlighted && !highlighted.pluginName && highlighted.type === 'http'
@@ -1357,13 +1361,14 @@ function renderMcpPicker(ctx: PanelRenderContext): JSX.Element {
   const canAuthenticate = !!highlighted?.supportsAuth && !ctx.extLoading &&
     Boolean(ctx.onAuthenticateMcp || ctx.onOpenOfficialAgyCommand || ctx.onHandoffOfficialAgy);
   const toggleSelectedServer = (target: McpServerEntry): void => {
+    if (target.source === 'project') return;
     const nextEnabled = target.status !== 'enabled';
     if (target.pluginName) ctx.onTogglePlugin(target.pluginName, nextEnabled);
     else ctx.onToggleMcp(target.name, nextEnabled);
   };
   const previewTools = highlighted?.tools ?? [];
   return <picker key="picker" size={ctx.rLayout.panelSize} title="MCP servers (/mcp)" icon="settings"
-    subtitle="Configured servers + plugin MCP servers via official agy CLI"
+    subtitle="Project servers sent to ACP, plus user and plugin servers from agy"
     placeholder="Filter MCP servers or tool names..."
     query={ctx.panelDraft.text} cursor={ctx.panelDraft.cursor} onEdit={ctx.onEditPanelDraft}
     tabs={[
@@ -1428,10 +1433,10 @@ function renderMcpPicker(ctx: PanelRenderContext): JSX.Element {
     {highlighted && <col key="pv" gap="xs">
       <kv items={[
         { k: 'Server', v: highlighted.name },
-        { k: 'Source', v: highlighted.pluginName ? `Plugin (${highlighted.pluginName})` : 'User config (~/.gemini/config/mcp_config.json)' },
+        { k: 'Source', v: projectSelected ? 'Project MCP configuration' : highlighted.pluginName ? `Plugin (${highlighted.pluginName})` : 'User config (~/.gemini/config/mcp_config.json)' },
         { k: 'Transport', v: highlighted.type },
-        { k: 'Status', v: highlighted.status },
-        { k: 'Command / URL', v: highlighted.target || 'Not reported' },
+        { k: 'Status', v: projectSelected ? 'Configuration sent to this ACP session' : highlighted.status },
+        ...(projectSelected ? [] : [{ k: 'Command / URL', v: highlighted.target || 'Not reported' }]),
         ...(highlighted.supportsAuth ? [{
           k: 'Authentication',
           v: highlighted.authHint === 'ready'

@@ -1705,6 +1705,14 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     }
   }
 
+  function visibleMcpServers(): McpServerEntry[] {
+    const projectNames = disconnected ? undefined : agent?.projectMcpNames;
+    if (!projectNames?.length) return mcpServers;
+    const projectEntries = projectNames.map(name => ({ name, type: 'stdio', status: 'enabled', target: '', source: 'project' }));
+    const projectNameSet = new Set(projectNames);
+    return [...projectEntries, ...mcpServers.filter(server => !projectNameSet.has(server.name))];
+  }
+
   function loadExtensions(kind: 'mcp' | 'plugins' | 'agents'): void {
     extAbort?.abort();
     const request = new AbortController();
@@ -4533,7 +4541,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       localNames,
       sessionPreviews: sessionPreviewCache,
       sessionIndexing,
-      mcpServers,
+      mcpServers: visibleMcpServers(),
       pluginsList,
       discoverPlugins,
       officialLoginStatus,
@@ -6524,14 +6532,15 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
               if (cmd) chooseCommand(cmd);
             };
           } else if (current.kind === 'mcp') {
-            const hasPluginMcp = mcpServers.some(s => Boolean(s.pluginName));
+            const servers = visibleMcpServers();
+            const hasPluginMcp = servers.some(s => Boolean(s.pluginName));
             tabIds = hasPluginMcp ? ['all', 'enabled', 'disabled', 'plugin'] : ['all', 'enabled', 'disabled'];
-            const matches = filterMcpServers(mcpServers, pickerTab, panelDraft.text);
+            const matches = filterMcpServers(servers, pickerTab, panelDraft.text);
             visibleIds = matches.map(s => s.name);
             activate = chosenId => {
               if (extLoading) return;
               const srv = matches.find(s => s.name === chosenId);
-              if (!srv) return;
+              if (!srv || srv.source === 'project') return;
               if (srv.pluginName) togglePlugin(srv.pluginName, srv.status !== 'enabled');
               else toggleMcp(srv.name, srv.status !== 'enabled');
             };

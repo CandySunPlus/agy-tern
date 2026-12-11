@@ -174,9 +174,12 @@ async function main(): Promise<void> {
   }
 
   if (parsed.inspectProjectMcp) {
-    const config = readProjectMcp(parsed);
+    const saved = await loadProjectMcpTrust(parsed.cwd);
+    const projectMcpConfig = parsed.projectMcpConfig ?? ('path' in saved ? saved.path : undefined);
+    const config = readProjectMcp({ cwd: parsed.cwd, projectMcpConfig });
     const servers = (config?.servers ?? []).map(({ name, env }) => ({ name, environmentNames: env.map(entry => entry.name).sort() }));
-    console.log(JSON.stringify({ servers }, null, 2));
+    const approval = saved.status === 'approved' && saved.config.file !== config?.file ? 'not-saved' : saved.status;
+    console.log(JSON.stringify({ config: config ? 'found' : 'missing', approval, servers }, null, 2));
     return;
   }
   if (parsed.forgetProjectMcp) {
@@ -265,7 +268,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  const rememberedMcp = parsed.trustProjectMcp ? undefined : await loadProjectMcpTrust(parsed.cwd);
+  const savedMcp = parsed.trustProjectMcp ? undefined : await loadProjectMcpTrust(parsed.cwd);
+  const rememberedMcp = savedMcp?.status === 'approved' ? savedMcp : undefined;
   const projectMcpApproval = parsed.trustProjectMcp ? readProjectMcp(parsed) : rememberedMcp?.config;
   const projectMcpConfig = parsed.projectMcpConfig ?? rememberedMcp?.path;
   if (parsed.rememberProjectMcp) {
