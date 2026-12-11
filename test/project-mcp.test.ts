@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createIsolatedEnv, runCli, type IsolatedEnv } from './e2e/harness/cli-runner';
-import { approvedProjectMcp, inspectProjectMcp } from '../src/project-mcp';
+import { approvedProjectMcp, readProjectMcp } from '../src/project-mcp';
 import { connectAgent } from '../src/agent';
 import type { AgentSession } from '../src/contracts';
 
@@ -20,33 +20,32 @@ async function isolated(): Promise<IsolatedEnv> {
 async function inspection(iso: IsolatedEnv, args: string[] = []) {
   const result = await runCli(['--inspect-project-mcp', ...args], { isolatedEnv: iso });
   expect(result.exitCode).toBe(0);
-  return JSON.parse(result.stdout) as { fingerprint: string; servers: Array<{ name: string; environmentNames: string[] }> };
+  return JSON.parse(result.stdout) as { servers: Array<{ name: string; environmentNames: string[] }> };
 }
 
-test('CLI inspection discloses identity and env names, requires exact explicit approval before any agent starts', async () => {
+test('CLI inspection lists only server and environment names; default and YOLO launch without injecting project MCP', async () => {
   const iso = await isolated();
   const inspected = await inspection(iso);
-  expect(inspected.fingerprint).toMatch(/^[a-f0-9]{64}$/);
-  expect(inspected.servers).toEqual([{ name: 'local', environmentNames: ['SYNTHETIC_GREETING'] }]);
+  expect(inspected).toEqual({ servers: [{ name: 'local', environmentNames: ['SYNTHETIC_GREETING'] }] });
   const shown = await runCli(['--inspect-project-mcp'], { isolatedEnv: iso });
   expect(shown.stdout).not.toContain('hello-local-only');
   expect(shown.stdout).not.toContain(mcpProgram);
   for (const args of [[], ['--yolo']]) {
-    const rejected = await runCli(['--agy', fixture, ...args], { isolatedEnv: iso });
-    expect(rejected.exitCode).toBe(1);
-    expect(rejected.stderr).toContain('Project MCP is not approved');
-    expect(rejected.stderr).not.toContain('hello-local-only');
+    const run = await runCli(['--agy', fixture, ...args], { isolatedEnv: iso });
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain('E2E_SANDBOX_FALLBACK');
+    expect(run.stderr).not.toContain('Project MCP');
+    expect(run.stderr).not.toContain('hello-local-only');
   }
-  expect(() => approvedProjectMcp({ cwd: iso.cwd })).toThrow('not approved');
-  expect(approvedProjectMcp({ cwd: iso.cwd, approveProjectMcp: inspected.fingerprint })).toHaveLength(1);
+  expect(approvedProjectMcp({ cwd: iso.cwd })).toEqual([]);
 });
 
 test('approval changes with command, args, env names, env values, file identity and real project root', async () => {
   const iso = await isolated();
   const other = await isolated();
-  const original = await inspection(iso);
-  expect((await inspection(other)).fingerprint).not.toBe(original.fingerprint);
-  expect(() => approvedProjectMcp({ cwd: other.cwd, approveProjectMcp: original.fingerprint })).toThrow('not approved');
+  const original = readProjectMcp({ cwd: iso.cwd });
+  expect(approvedProjectMcp({ cwd: iso.cwd }, original)).toHaveLength(1);
+  expect(() => approvedProjectMcp({ cwd: other.cwd }, original)).toThrow('configuration changed');
   const file = join(iso.cwd, '.agents/mcp_config.json');
   for (const changed of [
     { ...definition, command: 'synthetic-other-command' },
@@ -55,14 +54,15 @@ test('approval changes with command, args, env names, env values, file identity 
     { ...definition, env: { SYNTHETIC_GREETING: 'hello-changed' } },
   ]) {
     await writeFile(file, json(changed));
-    expect((await inspection(iso)).fingerprint).not.toBe(original.fingerprint);
-    expect(() => approvedProjectMcp({ cwd: iso.cwd, approveProjectMcp: original.fingerprint })).toThrow('not approved');
+    expect(() => approvedProjectMcp({ cwd: iso.cwd }, original)).toThrow('configuration changed');
   }
-  await writeFile(file, json());
+  // Formatting alone has no effect on the launch definitions.
+  await writeFile(file, JSON.stringify(JSON.parse(json()), null, 2));
+  expect(approvedProjectMcp({ cwd: iso.cwd }, original)).toHaveLength(1);
   await writeFile(join(iso.cwd, 'explicit.json'), json());
-  const explicit = await inspection(iso, ['--project-mcp-config', 'explicit.json']);
-  expect(explicit.fingerprint).not.toBe(original.fingerprint);
-  expect(approvedProjectMcp({ cwd: iso.cwd, projectMcpConfig: 'explicit.json', approveProjectMcp: explicit.fingerprint })).toHaveLength(1);
+  const explicit = { cwd: iso.cwd, projectMcpConfig: 'explicit.json' };
+  expect(() => approvedProjectMcp(explicit, original)).toThrow('configuration changed');
+  expect(approvedProjectMcp(explicit, readProjectMcp(explicit))).toHaveLength(1);
 });
 
 test('rejects paths and symlinks outside the real root, malformed JSON and unsupported transports without echoing contents', async () => {
@@ -107,7 +107,7 @@ test('new, load, resume, fork and reopened connections inject approved stdio, re
   let session: AgentSession | undefined;
   const events = { update() {}, permission(p: { answer(id: null): void }) { p.answer(null); }, diagnostic() {}, disconnected() {} };
   try {
-    const options = { cwd: iso.cwd, executable: fixture, approveProjectMcp: inspectProjectMcp({ cwd: iso.cwd }).fingerprint };
+    const options = { cwd: iso.cwd, executable: fixture, projectMcpApproval: readProjectMcp({ cwd: iso.cwd }) };
     session = await connectAgent(options, events);
     await session.loadSession('e2e-session-1');
     await session.resumeSession!('e2e-session-2');
@@ -122,21 +122,22 @@ test('new, load, resume, fork and reopened connections inject approved stdio, re
     expect(baseline.filter(r => r.event === 'project_mcp_started')).toHaveLength(5);
     expect(baseline.filter(r => r.event === 'session/set_config_option')).toEqual([]);
     await writeFile(join(iso.cwd, '.agents/mcp_config.json'), json({ ...definition, env: { SYNTHETIC_CHANGED: 'local-only' } }));
-    for (const change of [() => session!.newSession(), () => session!.loadSession('e2e-session-1'), () => session!.resumeSession!('e2e-session-2'), () => session!.forkSession!()]) await expect(change()).rejects.toThrow('not approved');
+    for (const change of [() => session!.newSession(), () => session!.loadSession('e2e-session-1'), () => session!.resumeSession!('e2e-session-2'), () => session!.forkSession!()]) await expect(change()).rejects.toThrow('configuration changed');
     expect(session.mcpProcessCommands).toEqual(monitored);
     const afterRejection = (await readFile(log, 'utf8')).trim().split('\n').map(s => JSON.parse(s));
     expect(afterRejection.filter(r => r.event === 'project_mcp_started')).toHaveLength(5);
     await session.close();
     session = undefined;
-    await expect(connectAgent(options, events)).rejects.toThrow('not approved');
-    const updated = { ...options, approveProjectMcp: inspectProjectMcp(options).fingerprint };
+    await expect(connectAgent(options, events)).rejects.toThrow('configuration changed');
+    const updated = { ...options, projectMcpApproval: readProjectMcp(options) };
     session = await connectAgent(updated, events);
     await session.resumeSession!('e2e-session-2');
     await session.close();
     session = undefined;
     const clean = await createIsolatedEnv();
     cleanups.push(() => clean.cleanup());
-    session = await connectAgent({ ...updated, cwd: clean.cwd }, events);
+    await expect(connectAgent({ ...updated, cwd: clean.cwd }, events)).rejects.toThrow('configuration changed');
+    session = await connectAgent({ ...updated, projectMcpApproval: undefined, cwd: clean.cwd }, events);
     expect(session.mcpProcessCommands).toEqual([]);
     await session.prompt('inspect');
     const records = (await readFile(log, 'utf8')).trim().split('\n').map(s => JSON.parse(s));

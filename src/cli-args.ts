@@ -29,8 +29,10 @@ Usage: agy-tern [--cwd DIRECTORY] [--add-dir DIRECTORY]... [--agy EXECUTABLE]
   --yolo                   Start official agy with permission bypass and terminal sandboxing off
   --no-yolo                Request terminal sandboxing for this run, overriding the user default
   --project-mcp-config PATH Project stdio MCP JSON inside the real workspace root (default .agents/mcp_config.json)
-  --inspect-project-mcp    Print configuration fingerprint and environment names without starting agy
-  --approve-project-mcp SHA256 Explicitly trust this exact project MCP configuration for this run
+  --inspect-project-mcp    List project MCP servers and environment names without starting agy
+  --trust-project-mcp      Load the reviewed project MCP configuration for this interactive run
+  --remember-project-mcp   Load and remember the reviewed MCP configuration for this workspace
+  --forget-project-mcp     Remove the saved project MCP approval without starting agy
   --sandbox                Alias for --no-yolo unless --yolo is also supplied
   --remote-agent           Run on Antigravity Remote Agents via official agy CLI
   --remote-control         Enable Remote Control on startup
@@ -79,7 +81,9 @@ export interface ParsedCliArgs {
   thinking?: string;
   projectMcpConfig?: string;
   inspectProjectMcp?: boolean;
-  approveProjectMcp?: string;
+  trustProjectMcp?: boolean;
+  rememberProjectMcp?: boolean;
+  forgetProjectMcp?: boolean;
   appendSystemPrompt?: string;
   logFile?: string;
   remoteControl?: boolean;
@@ -189,6 +193,9 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
     if (forwarded.some(arg => /^(?:--yolo|--no-yolo|--dangerously-skip-permissions)(?:=|$)/.test(arg))) {
       throw new Error('--yolo and --no-yolo are available for interactive agy-tern launches only.');
     }
+    if (forwarded.some(arg => /^(?:--trust-project-mcp|--remember-project-mcp|--forget-project-mcp|--project-mcp-config|--inspect-project-mcp)(?:=|$)/.test(arg))) {
+      throw new Error('Project MCP flags are available for interactive agy-tern launches and standalone inspection.');
+    }
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
       throw new Error(`Not a workspace directory: ${cwd}`);
     }
@@ -271,7 +278,9 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
       'no-yolo': { type: 'boolean' },
       'project-mcp-config': { type: 'string' },
       'inspect-project-mcp': { type: 'boolean' },
-      'approve-project-mcp': { type: 'string' },
+      'trust-project-mcp': { type: 'boolean' },
+      'remember-project-mcp': { type: 'boolean' },
+      'forget-project-mcp': { type: 'boolean' },
       'remote-control': { type: 'boolean' },
       'remote-agent': { type: 'boolean' },
       project: { type: 'string' },
@@ -343,6 +352,13 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
   if (values['dangerously-skip-permissions']) {
     throw new Error('Use --yolo to forward --dangerously-skip-permissions to official agy.');
   }
+  const trustProjectMcp = values['trust-project-mcp'] || values['remember-project-mcp'];
+  if (values['project-mcp-config'] && !values['inspect-project-mcp'] && !trustProjectMcp) {
+    throw new Error('Use --trust-project-mcp or --remember-project-mcp with --project-mcp-config.');
+  }
+  if (values['forget-project-mcp'] && (trustProjectMcp || values['inspect-project-mcp'])) {
+    throw new Error('Use --forget-project-mcp separately from project MCP inspection or approval.');
+  }
   const yolo = values.yolo ? true : values['no-yolo'] || values.sandbox ? false : undefined;
   const logFile = values['log-file']?.trim() || undefined;
   const project = values.project?.trim() || undefined;
@@ -375,7 +391,9 @@ export function parseCliArgs(argv: readonly string[], baseCwd = process.cwd()): 
     thinking: values.thinking ?? values.effort,
     ...(values['project-mcp-config'] ? { projectMcpConfig: values['project-mcp-config'] } : {}),
     ...(values['inspect-project-mcp'] ? { inspectProjectMcp: true } : {}),
-    ...(values['approve-project-mcp'] ? { approveProjectMcp: values['approve-project-mcp'] } : {}),
+    ...(trustProjectMcp ? { trustProjectMcp: true } : {}),
+    ...(values['remember-project-mcp'] ? { rememberProjectMcp: true } : {}),
+    ...(values['forget-project-mcp'] ? { forgetProjectMcp: true } : {}),
     ...(appendSystemPrompt !== undefined ? { appendSystemPrompt } : {}),
     ...(logFile ? { logFile } : {}),
     ...(values['remote-control'] ? { remoteControl: true } : {}),

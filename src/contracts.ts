@@ -10,7 +10,7 @@ import type {
   SessionNotification,
   UsageUpdate,
 } from '@agentclientprotocol/sdk';
-import type { McpProcessCommand } from './project-mcp';
+import type { McpProcessCommand, ProjectMcpConfiguration } from './project-mcp';
 
 export interface PermissionPrompt {
   id: string;
@@ -132,7 +132,7 @@ export interface InitialConfigRequest {
 export interface AgentOptions {
   cwd: string;
   projectMcpConfig?: string;
-  approveProjectMcp?: string;
+  projectMcpApproval?: ProjectMcpConfiguration;
   executable?: string;
   yolo?: boolean;
   signal?: AbortSignal;

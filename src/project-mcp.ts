@@ -1,13 +1,18 @@
-import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { McpServerStdio } from '@agentclientprotocol/sdk';
 
 export interface ProjectMcpOptions {
   cwd: string;
   projectMcpConfig?: string;
-  approveProjectMcp?: string;
+}
+
+export interface ProjectMcpConfiguration {
+  root: string;
+  file: string;
+  servers: McpServerStdio[];
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -83,7 +88,7 @@ export function readNativeMcpProcessCommands(path = nativeGlobalMcpConfigPath())
 }
 
 /** Read only the project file and the native global MCP file for deduplication. Never writes either. */
-export function inspectProjectMcp(options: ProjectMcpOptions): { fingerprint?: string; servers: McpServerStdio[]; summary: Array<{ name: string; environmentNames: string[] }> } {
+export function readProjectMcp(options: ProjectMcpOptions): ProjectMcpConfiguration | undefined {
   const root = realpathSync(options.cwd);
   const requested = resolve(root, options.projectMcpConfig ?? '.agents/mcp_config.json');
   let file: string;
@@ -102,7 +107,7 @@ export function inspectProjectMcp(options: ProjectMcpOptions): { fingerprint?: s
           current.dev !== opened.dev || current.ino !== opened.ino) throw new Error('Project MCP configuration changed while reading.');
     } finally { closeSync(fd); }
   } catch (error) {
-    if (!options.projectMcpConfig && (error as NodeJS.ErrnoException).code === 'ENOENT' && !lstatSync(requested, { throwIfNoEntry: false })) return { servers: [], summary: [] };
+    if (!options.projectMcpConfig && (error as NodeJS.ErrnoException).code === 'ENOENT' && !lstatSync(requested, { throwIfNoEntry: false })) return undefined;
     // Do not include OS errors, paths, or configuration contents in diagnostics.
     throw new Error('Project MCP configuration is unavailable or outside the real workspace root.');
   }
@@ -125,15 +130,15 @@ export function inspectProjectMcp(options: ProjectMcpOptions): { fingerprint?: s
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Cannot safely deduplicate native global MCP configuration.');
   }
-  const fingerprint = createHash('sha256').update(root).update('\0').update(file).update('\0').update(contents).digest('hex');
-  return { fingerprint, servers, summary: servers.map(s => ({ name: s.name, environmentNames: s.env.map(e => e.name).sort() })) };
+  return { root, file, servers };
 }
 
-/** Approval is explicit, per invocation, and bound to the real root, real file and exact bytes (including env values). */
-export function approvedProjectMcp(options: ProjectMcpOptions): McpServerStdio[] {
-  const config = inspectProjectMcp(options);
-  if (config.servers.length && options.approveProjectMcp !== config.fingerprint) {
-    throw new Error('Project MCP is not approved for this configuration. Review the local file, run --inspect-project-mcp, then explicitly pass --approve-project-mcp SHA256 for this run.');
+/** Revalidate the launch-time definitions before passing them to an ACP session. */
+export function approvedProjectMcp(options: ProjectMcpOptions, approval?: ProjectMcpConfiguration): McpServerStdio[] {
+  if (!approval) return [];
+  const config = readProjectMcp(options);
+  if (!config || !isDeepStrictEqual(config, approval)) {
+    throw new Error('Project MCP configuration changed. Review it and restart with --trust-project-mcp.');
   }
   return config.servers;
 }

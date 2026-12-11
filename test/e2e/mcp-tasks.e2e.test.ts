@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join, resolve } from 'node:path';
-import { createIsolatedEnv, runCli } from './harness/cli-runner';
+import { createIsolatedEnv } from './harness/cli-runner';
 import { TspHarness } from './harness/tsp-emulator';
 
 const mockAgent = resolve(import.meta.dir, 'fixtures/e2e-agent.ts');
@@ -20,10 +20,6 @@ test.skipIf(process.platform === 'win32')('native Tasks separates global and app
   await writeFile(configPath, JSON.stringify({
     mcpServers: { 'editor-bridge': { ...global, env: { FIXTURE_KEY: 'fixture-env-marker' } } },
   }));
-  const inspect = await runCli(['--inspect-project-mcp'], { isolatedEnv: iso });
-  expect(inspect.exitCode).toBe(0);
-  const { fingerprint } = JSON.parse(inspect.stdout);
-
   const fixtureBin = join(iso.root, 'fixture-bin');
   const meta = join(iso.logsDir, 'synthetic-agent.jsonl');
   const scans = join(iso.logsDir, 'synthetic-ps-scans');
@@ -50,7 +46,7 @@ console.log([
   const harness = await TspHarness.launch({
     agyPath: mockAgent,
     isolatedEnv: iso,
-    args: ['--approve-project-mcp', fingerprint],
+    args: ['--trust-project-mcp'],
     env: { PATH: fixtureBin + delimiter + iso.env.PATH, AGY_E2E_META_LOG: meta },
   });
   cleanups.push(() => harness.close());

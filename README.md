@@ -322,16 +322,17 @@ For project stdio MCP, place a native JSON file at `<workspace>/.agents/mcp_conf
 }
 ```
 
-Review the actual local file before approving it. Inspection starts no agent or MCP process and prints only the fingerprint, server names and environment variable names, never command arguments or environment values:
+An interactive launch starts without a project MCP prompt. Review the local file before enabling it. Optional inspection lists server and environment variable names and starts no agent or MCP process.
 
 ```sh
 bun run /path/to/checkout/src/cli.tsx --cwd /path/to/workspace --inspect-project-mcp
-bun run /path/to/checkout/src/cli.tsx --cwd /path/to/workspace --approve-project-mcp REVIEWED_SHA256
+bun run /path/to/checkout/src/cli.tsx --cwd /path/to/workspace --trust-project-mcp
+bun run /path/to/checkout/src/cli.tsx --cwd /path/to/workspace --remember-project-mcp
 ```
 
-Approval is explicit and lasts for this invocation only. It binds the real workspace root, real configuration path and exact file bytes, including command, arguments and environment names/values. Every ACP new/load/resume/fork request rereads and revalidates the file. Changed definitions require another review and fingerprint. A new connection or reopened conversation needs the current explicit approval again. Approval does not spread to a different workspace and cannot come from a project file, profile, or saved preference. Executable/script contents and packages referenced by an approved command remain the user's responsibility; a fingerprint is not code auditing or OS containment. Values are forwarded literally to official agy; the frontend does not interpolate secrets or shell commands.
+`--trust-project-mcp` applies to one invocation. `--remember-project-mcp` saves approval for the real workspace, configuration path and current server definitions in the agy-tern user state directory under `project-mcp-trust/`. Use `--forget-project-mcp` to clear it for that workspace. Later launches load the project servers only while the saved approval matches. A change before a new launch leaves project servers off and allows chat to start. Every ACP new/load/resume/fork request revalidates the approved definitions, including commands, arguments and environment names and values. Values are forwarded literally to official agy. Executable contents and packages referenced by a definition remain the user's responsibility.
 
-Project servers are injected only into the ACP lifecycle request, never written globally. Names already present in native `~/.gemini/config/mcp_config.json`, and identical stdio definitions under other global names, are excluded. An unreadable or invalid global MCP file stops project injection rather than guessing about duplicates. Other global configuration, plugins and credentials stay inside agy. With approved project servers, a non-Tern fallback stops with an explanation because it cannot carry these ACP definitions. Official passthrough/print commands keep their existing behavior and do not perform project injection.
+Project servers are injected only into the ACP lifecycle request. Names already present in native `~/.gemini/config/mcp_config.json`, and identical stdio definitions under other global names, are excluded. An unreadable or invalid global MCP file stops project injection. Other global configuration, plugins and credentials stay inside agy. Explicit project MCP flags require Tern for injection. Normal official UI fallback and passthrough commands use agy's own configuration.
 
 ### YOLO launch permissions
 

@@ -5,7 +5,8 @@ import { spawn } from 'node:child_process';
 import { buildFallbackAgyArgs, CLI_HELP, parseCliArgs } from './cli-args';
 import { buildSpawnSpec, defaultTernConfigDir, shouldDropToShellOnQuit, spawnInteractiveShell } from './platform';
 import type { ChatLaunchState } from './ui';
-import { approvedProjectMcp, inspectProjectMcp } from './project-mcp';
+import { readProjectMcp } from './project-mcp';
+import { forgetProjectMcp, loadProjectMcpTrust, rememberProjectMcp } from './project-mcp-trust';
 import { PrefsStore } from './prefs';
 import { mergeLaunchWithWorkspaceProfile, WorkspaceProfilesStore } from './workspace-profiles';
 import { agyPermissionFlag } from './yolo';
@@ -173,8 +174,13 @@ async function main(): Promise<void> {
   }
 
   if (parsed.inspectProjectMcp) {
-    const config = inspectProjectMcp(parsed);
-    console.log(JSON.stringify({ fingerprint: config.fingerprint ?? null, servers: config.summary }, null, 2));
+    const config = readProjectMcp(parsed);
+    const servers = (config?.servers ?? []).map(({ name, env }) => ({ name, environmentNames: env.map(entry => entry.name).sort() }));
+    console.log(JSON.stringify({ servers }, null, 2));
+    return;
+  }
+  if (parsed.forgetProjectMcp) {
+    await forgetProjectMcp(parsed.cwd);
     return;
   }
 
@@ -259,7 +265,13 @@ async function main(): Promise<void> {
     return;
   }
 
-  const projectServers = approvedProjectMcp(parsed);
+  const rememberedMcp = parsed.trustProjectMcp ? undefined : await loadProjectMcpTrust(parsed.cwd);
+  const projectMcpApproval = parsed.trustProjectMcp ? readProjectMcp(parsed) : rememberedMcp?.config;
+  const projectMcpConfig = parsed.projectMcpConfig ?? rememberedMcp?.path;
+  if (parsed.rememberProjectMcp) {
+    if (!projectMcpApproval) throw new Error('No project MCP configuration to remember.');
+    await rememberProjectMcp(projectMcpApproval, projectMcpConfig);
+  }
   const yolo = parsed.yolo ?? new PrefsStore().loadSync().defaultYolo;
 
   const profileStore = new WorkspaceProfilesStore();
@@ -291,8 +303,8 @@ async function main(): Promise<void> {
       cwd: effectiveParsed.cwd,
       executable,
       yolo,
-      ...(parsed.projectMcpConfig ? { projectMcpConfig: parsed.projectMcpConfig } : {}),
-      ...(parsed.approveProjectMcp ? { approveProjectMcp: parsed.approveProjectMcp } : {}),
+      ...(projectMcpConfig ? { projectMcpConfig } : {}),
+      ...(projectMcpApproval ? { projectMcpApproval } : {}),
       ...(effectiveParsed.additionalDirectories.length ? { additionalDirectories: effectiveParsed.additionalDirectories } : {}),
       ...(effectiveParsed.agentName ? { agentName: effectiveParsed.agentName } : {}),
       ...(effectiveParsed.appendSystemPrompt !== undefined ? { appendSystemPrompt: effectiveParsed.appendSystemPrompt } : {}),
@@ -349,7 +361,7 @@ async function main(): Promise<void> {
     };
   }
 
-  if (projectServers.length) throw new Error('Project MCP injection requires native ACP chat in Tern. Official UI fallback cannot carry the approved project definitions.');
+  if (parsed.trustProjectMcp && projectMcpApproval?.servers.length) throw new Error('Project MCP injection requires native ACP chat in Tern. Official UI fallback cannot carry the approved project definitions.');
   console.error(`Tern Surface Protocol unavailable; opening the official agy UI.${yolo ? ' YOLO enabled; terminal sandbox off.' : ''}`);
   process.exitCode = await runOfficialAgyInteractive(buildFallbackAgyArgs({ ...effectiveParsed, yolo }));
 }

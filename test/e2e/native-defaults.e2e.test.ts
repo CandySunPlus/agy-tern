@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createIsolatedEnv, runCli, type IsolatedEnv } from './harness/cli-runner';
 import { TspHarness } from './harness/tsp-emulator';
@@ -66,15 +66,60 @@ test('approved project stdio reaches native CLI ACP and is started by the harmle
   const { iso, log } = await setup();
   await mkdir(join(iso.cwd, '.agents'));
   await writeFile(join(iso.cwd, '.agents/mcp_config.json'), JSON.stringify({ mcpServers: { local: { command: process.execPath, args: [mcpProgram] } } }));
-  const inspect = await runCli(['--inspect-project-mcp'], { isolatedEnv: iso });
-  const fingerprint = JSON.parse(inspect.stdout).fingerprint;
-  const harness = await launch(iso, log, ['--approve-project-mcp', fingerprint], 'project-mcp');
+  const harness = await launch(iso, log, ['--trust-project-mcp'], 'project-mcp');
   await status(harness, 'model=fixture-small');
   const seen = await records(log);
   expect(seen.find(r => r.event === 'session/new')?.params.mcpServers).toEqual([{ name: 'local', command: process.execPath, args: [mcpProgram], env: [] }]);
   expect(seen.filter(r => r.event === 'project_mcp_started')).toHaveLength(1);
   expect(seen.filter(r => r.event === 'cli_mcp')).toEqual([]);
 });
+
+test('remembered project MCP is loaded in that workspace only and stops after config changes or revocation', async () => {
+  const { iso, log, state } = await setup();
+  const path = 'fixture-mcp.json';
+  const server = {
+    command: process.execPath, args: [mcpProgram], env: { FIXTURE_SECRET: 'synthetic-value' },
+  };
+  const json = JSON.stringify({ mcpServers: { local: server } });
+  const file = join(iso.cwd, path);
+  await writeFile(file, json);
+  const other = join(iso.root, 'other-workspace');
+  await mkdir(other);
+  await writeFile(join(other, path), json);
+  await mkdir(join(other, '.agents'));
+  await writeFile(join(other, '.agents/mcp_config.json'), json);
+
+  for (const args of [
+    ['--remember-project-mcp', '--project-mcp-config', path],
+    ['--yolo'],
+    ['--cwd', other, '--yolo'],
+  ]) {
+    const harness = await launch(iso, log, args, 'project-mcp');
+    await status(harness, 'model=fixture-small');
+    await harness.close();
+  }
+  const trustDirectory = join(state, 'project-mcp-trust');
+  const [entry] = await readdir(trustDirectory);
+  const saved = await readFile(join(trustDirectory, entry), 'utf8');
+  expect(saved).not.toContain(mcpProgram);
+  expect(saved).not.toContain('synthetic-value');
+
+  await writeFile(file, json.replace('synthetic-value', 'synthetic-change'));
+  const changed = await launch(iso, log, ['--yolo'], 'project-mcp');
+  await status(changed, 'model=fixture-small');
+  await changed.close();
+
+  await writeFile(file, json);
+  const forget = await runCli(['--forget-project-mcp'], { isolatedEnv: iso });
+  expect(forget.exitCode).toBe(0);
+  expect(await readdir(trustDirectory)).toEqual([]);
+  const revoked = await launch(iso, log, ['--yolo'], 'project-mcp');
+  await status(revoked, 'model=fixture-small');
+
+  const seen = await records(log);
+  expect(seen.filter(r => r.event === 'session/new').map(r => r.params.mcpServers.length)).toEqual([1, 1, 0, 0, 0]);
+  expect(seen.filter(r => r.event === 'project_mcp_started')).toHaveLength(2);
+}, 15_000);
 
 test('explicit YOLO uses the official ACP flag without sandboxing or an ACP mode setter', async () => {
   const { iso, log } = await setup();
@@ -159,11 +204,11 @@ test('permission bypass stays separate from ACP mode and passthrough commands', 
 });
 
 test('workspace profiles and invalid user preferences cannot enable permission bypass', () => {
-  const normalized = normalizeWorkspaceProfile({ model: 'fixture-large', defaultYolo: true, yolo: true, approveProjectMcp: 'synthetic-ignored' });
+  const normalized = normalizeWorkspaceProfile({ model: 'fixture-large', defaultYolo: true, yolo: true, trustProjectMcp: true });
   const merged = mergeLaunchWithWorkspaceProfile({ additionalDirectories: [] }, normalized, () => false);
   expect('yolo' in merged).toBe(false);
   expect('defaultYolo' in merged).toBe(false);
-  expect('approveProjectMcp' in merged).toBe(false);
+  expect('trustProjectMcp' in merged).toBe(false);
   expect('yolo' in normalizePrefs({ yolo: true })).toBe(false);
   expect(normalizePrefs({ defaultYolo: 'true' }).defaultYolo).toBe(false);
   expect(normalizeWorkspaceProfile({ model: 'fixture-small', mode: 'bypassPermissions' })?.mode).toBeUndefined();

@@ -457,7 +457,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
   const extraDirs = (options.additionalDirectories ?? []).map(dir => resolve(cwd, dir));
   const executable = options.executable ?? 'agy';
   if (options.signal?.aborted) throw asError(options.signal.reason);
-  approvedProjectMcp(options);
+  approvedProjectMcp(options, options.projectMcpApproval);
   const nativeMcpCommands = readNativeMcpProcessCommands();
   let mcpProcessCommands: readonly McpProcessCommand[] = nativeMcpCommands;
   events.connectionStage?.('spawning');
@@ -655,7 +655,7 @@ export async function connectAgent(options: AgentOptions, events: AgentEvents): 
   }
 
   function projectMcpForRequest(staged: PendingSession) {
-    const servers = approvedProjectMcp(options);
+    const servers = approvedProjectMcp(options, options.projectMcpApproval);
     staged.mcpCommands = servers.map(({ name, command, args }) => ({ name, command, args }));
     return servers;
   }
