@@ -595,6 +595,28 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     stateManager.recordUndo(prev, next);
   }
 
+  function applyComposerEdit(event: EditEvent): void {
+    const st = stateManager.getActive();
+    if (authBusy || event.len !== st.draft.text.length) return;
+    const pastedImg = event.text.length >= 4 ? resolvePastedImagePath(options.cwd, event.text) : undefined;
+    if (pastedImg) {
+      if (event.from !== event.to) {
+        const cleared = editDraft(st.draft, { ...event, text: '', cursor: event.from });
+        recordUndo(st.draft, cleared);
+        st.draft = cleared;
+      }
+      attachFile(pastedImg);
+      return;
+    }
+    const next = editDraft(st.draft, event);
+    recordUndo(st.draft, next);
+    st.draft = next;
+    autocompleteDismissed = false;
+    commandSelection = 0;
+    fileSelection = 0;
+    scheduleRender();
+  }
+
   function applyUndo(): void {
     if (!stateManager.applyUndo()) return;
     autocompleteDismissed = false;
@@ -5552,34 +5574,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 placeholder={disconnected ? 'Use /account to sign in, or draft a message' : busy ? 'Draft your next message' : 'Message Antigravity, / for commands, @ for files & dirs'}
                 readonly={authBusy} maxLines={layout.composerMaxLines} variant="well"
                 {...({ sendable: canSendExternal } as Record<string, unknown>)}
-                onFocus={() => surface?.focus(DOCK_DRAFT_ID)}
-                onEdit={event => {
-                  if (!authBusy) {
-                    const currentSt = stateManager.getActive();
-                    const pastedImg = event.text && event.text.length >= 4
-                      ? resolvePastedImagePath(options.cwd, event.text)
-                      : undefined;
-                    if (pastedImg) {
-                      if (event.from !== event.to) {
-                        const cleared = editDraft(currentSt.draft, { ...event, text: '', cursor: event.from });
-                        recordUndo(currentSt.draft, cleared);
-                        currentSt.draft = cleared;
-                      }
-                      attachFile(pastedImg);
-                      return;
-                    }
-                    const next = editDraft(currentSt.draft, event);
-                    recordUndo(currentSt.draft, next);
-                    currentSt.draft = next;
-                    autocompleteDismissed = false;
-                    commandSelection = 0;
-                    fileSelection = 0;
-                    scheduleRender();
-                  }
-                }}
-                onUndo={() => { if (!authBusy) applyUndo(); }}
-                onSend={handleExternalSend}
-                onAction={{ send: () => send(false), stop }} />
+                onFocus={() => surface?.focus(DOCK_DRAFT_ID)} />
             </row>
             <row key="composer-bar" role="omp.composer.bar" {...({ composerPart: 'bar' } as Record<string, unknown>)} justify="between" align="center" gap="sm" wrap>
               <row role="agy.composer.bar.left" gap="xs" align="center" wrap>
@@ -6237,18 +6232,39 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       const input = await Promise.race([session.next(), stopped.promise]);
       if (!input || surface.closed) break;
       if (input.type === 'event') {
-        if (input.event.ev === 'error') {
-          stateManager.getConversation().notice(`Tern: ${input.event.msg}`, true);
+        // SDK node callbacks can run before an earlier key is consumed. Leave
+        // composer mutations unhandled on the editor so session.next() delivers
+        // them in PTY order with keys and pastes, as required by edit.len.
+        const event = input.event;
+        if ('sf' in event && event.sf === surface.id && 'id' in event && event.id === DOCK_DRAFT_ID) {
+          switch (event.ev) {
+            case 'edit':
+              applyComposerEdit(event);
+              continue;
+            case 'undo':
+              if (!authBusy) applyUndo();
+              continue;
+            case 'send':
+              handleExternalSend(event);
+              continue;
+            case 'action':
+              if (event.act === 'send') send(false);
+              else if (event.act === 'stop') stop();
+              continue;
+          }
+        }
+        if (event.ev === 'error') {
+          stateManager.getConversation().notice(`Tern: ${event.msg}`, true);
           render();
-        } else if (input.event.ev === 'unknown' && panel?.kind === 'doc-review' && docReview) {
-          const raw = input.event.raw;
+        } else if (event.ev === 'unknown' && panel?.kind === 'doc-review' && docReview) {
+          const raw = event.raw;
           const evName = raw['ev'];
           if (evName === 'comment' || evName === 'uncomment' || evName === 'editing' || evName === 'change') {
             applyDocEvent(raw);
           }
         } else {
-          renderController.handleSessionEvent(input.event, render, process.stdout.rows || undefined);
-          if (input.event.ev === 'motion') syncMotionStylesheet();
+          renderController.handleSessionEvent(event, render, process.stdout.rows || undefined);
+          if (event.ev === 'motion') syncMotionStylesheet();
         }
         continue;
       }
