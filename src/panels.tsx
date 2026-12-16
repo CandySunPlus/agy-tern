@@ -241,6 +241,7 @@ export interface PanelRenderContext {
   onClosePanel(): void;
   onUpdatePrefs(patch: Partial<UserPrefs>): void;
   onResetPrefs(): void;
+  onClearRememberedModel(): void;
   onCheckUpdates?(): void;
   onShowToast(text: string, sub?: string): void;
   onChangeConfig(option: SessionConfigOption, value: string | boolean): void;
@@ -396,8 +397,7 @@ function renderPrefsPanel(ctx: PanelRenderContext): JSX.Element {
   const handleRowReset = (rowId: unknown): void => {
     if (typeof rowId !== 'string') return;
     if (rowId === 'clearRememberedModel') {
-      ctx.onUpdatePrefs({ lastModel: undefined, lastThinking: undefined });
-      ctx.onShowToast('Remembered model cleared', 'New sessions inherit official agy settings.');
+      ctx.onClearRememberedModel();
       return;
     }
     const patch = patchForPrefRowReset(rowId);

@@ -87,7 +87,7 @@ import {
   TranscriptStore,
   type SessionPreview,
 } from './history';
-import { deriveAutoSessionTitle, SessionNames } from './session-names';
+import { deriveAutoSessionTitle, SessionModels, SessionNames } from './session-names';
 import { PromptTemplatesStore, type PromptTemplate } from './templates';
 import {
   applyDocWireEvent,
@@ -305,6 +305,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   let authBusy = false;
   let authTask: Promise<void> | undefined;
   const names = new SessionNames(options.cwd);
+  const sessionModels = new SessionModels(options.cwd);
   const profileStore = new WorkspaceProfilesStore();
   let workspaceProfile: WorkspaceProfile | undefined = profileStore.getSync(options.cwd);
   let micServe: ManagedMicServe | undefined;
@@ -2207,7 +2208,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         localNames.set(forkedId, cleanName);
       }
       await persistActiveTranscript();
-      void startConfigSync(connected, false);
+      void startConfigSync(connected, false, 'preserve');
       closePanel();
       phase = 'Ready';
       showToast(`Forked session ${forkedId.slice(0, 8)}`, optionalName?.trim() || 'Parallel ACP thread ready');
@@ -2448,7 +2449,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     runSessionAction(`Forking from turn #${turnNumber}`, async connected => {
       await persistActiveTranscript();
       await connected.newSession();
-      void startConfigSync(connected, true, true);
+      void startConfigSync(connected, true, 'inherit');
       stateManager.getActive().draft = { text: forkPrompt, cursor: forkPrompt.length };
       closePanel();
       phase = 'Ready';
@@ -2808,10 +2809,33 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     }).catch(() => {});
   }
 
+  type ModelPolicy = 'inherit' | 'restore' | 'preserve';
+
+  function rememberSessionModel(connected: AgentSession): void {
+    if (!userPrefs.rememberModel) return;
+    const option = modelOption(connected.metadata.configOptions);
+    if (option?.type !== 'select' || !configValues(option).some(v => v.value === option.currentValue)) return;
+    // Keep disk writes out of the startup lock so the first command can run immediately.
+    void sessionModels.set(connected.sessionId, option.currentValue).catch(() => {
+      if (!quitting) showToast('Could not save this conversation’s model');
+    });
+  }
+
+  function clearRememberedModel(): void {
+    const id = agent?.sessionId;
+    if (!id || configLockReason()) return;
+    updatePrefs({ lastModel: undefined, lastThinking: undefined });
+    void sessionModels.set(id, '').then(() => {
+      if (!quitting) showToast('Model forgotten', 'Reopen this conversation to use the ACP selection.');
+    }).catch(() => {
+      if (!quitting) showToast('Could not clear this conversation’s model');
+    });
+  }
+
   function startConfigSync(
     connected: AgentSession,
     allowExplicitWarnings: boolean,
-    useNativeModel = false,
+    modelPolicy: ModelPolicy,
   ): Promise<void> {
     const token = ++configSyncToken;
     const sessionId = connected.sessionId;
@@ -2821,7 +2845,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const task = applyPreferredConfigOptions(
       connected,
       allowExplicitWarnings,
-      useNativeModel,
+      modelPolicy,
       () => quitting || token !== configSyncToken || connected.sessionId !== sessionId,
     ).catch(() => {}).finally(() => {
       if (!quitting && token === configSyncToken) {
@@ -2837,15 +2861,24 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   async function applyPreferredConfigOptions(
     connected: AgentSession,
     allowExplicitWarnings: boolean,
-    useNativeModel: boolean,
+    modelPolicy: ModelPolicy,
     shouldCancel?: () => boolean,
   ): Promise<void> {
     const requestedModel = options.initialConfig?.model;
     const requestedThinking = options.initialConfig?.thinking;
     const requestedMode = options.initialConfig?.mode;
-    const rawNativeModel = !requestedModel && useNativeModel ? readAgySettings().model : undefined;
+    const savedId = !requestedModel && modelPolicy === 'restore' && userPrefs.rememberModel
+      ? await sessionModels.get(connected.sessionId).catch(() => undefined)
+      : undefined;
+    if (shouldCancel?.()) return;
+    const selector = modelOption(connected.metadata.configOptions);
+    // Session history contains an exact ACP ID, never a display label or a planner/executor name.
+    const restoredId = savedId && selector && configValues(selector).some(v => v.value === savedId)
+      ? savedId : undefined;
+    const rawNativeModel = !requestedModel && modelPolicy === 'inherit' ? readAgySettings().model : undefined;
+    let recordModel = !savedId && (modelPolicy === 'inherit' || !!requestedModel);
     const nativeSaved = rawNativeModel ? parseSavedAgyModelSetting(rawNativeModel) : undefined;
-    const preferredModel = requestedModel ?? nativeSaved?.raw;
+    const preferredModel = requestedModel ?? restoredId ?? nativeSaved?.raw;
     const orchestratorAliasRe = /^orchestrator \((?:gemini(?:\s+\d+(?:\.\d+)?)?\s+)?([^()]+)\)$/i;
 
     const matchOptionValue = (
@@ -2887,7 +2920,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       silentMissing?: boolean;
     }> = [
       ...(preferredModel ? [{
-        opt: modelOption(connected.metadata.configOptions),
+        opt: selector,
         wanted: preferredModel,
         fallbackBase: nativeSaved?.base,
         label: 'model',
@@ -2919,6 +2952,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       }
       const matched = matchOptionValue(item.opt, item.wanted, item.explicit, item.fallbackBase);
       if (!matched) {
+        if (item.label === 'model') recordModel = false;
         if (item.explicit && allowExplicitWarnings) {
           stateManager.getConversation().notice(`Requested --${item.label.replace(' level', '')} "${item.wanted}" was not among session options.`, true);
         } else if (!item.explicit && !item.silentMissing && allowExplicitWarnings) {
@@ -2932,6 +2966,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         await connected.setConfigOption(item.opt.id, matched.value);
         metadata = connected.metadata;
       } catch (err) {
+        if (item.label === 'model') recordModel = false;
         if (item.explicit && allowExplicitWarnings) {
           stateManager.getConversation().notice(`Failed to apply --${item.label.replace(' level', '')}: ${err instanceof Error ? err.message : String(err)}`, true);
         } else if (!item.explicit && !item.silentMissing && allowExplicitWarnings && !shouldCancel?.()) {
@@ -2953,6 +2988,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         }
       }
     }
+    if (recordModel && !shouldCancel?.()) rememberSessionModel(connected);
   }
 
   function loadGitDiffPreview(entry: GitStatusEntry): void {
@@ -3059,7 +3095,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     runSessionAction(label, async connected => {
       await persistActiveTranscript();
       await openSessionWithFastResume(connected, id, requestedMode);
-      void startConfigSync(connected, false);
+      void startConfigSync(connected, false, 'restore');
       phase = replayCoordinator.isReplaying ? 'Syncing history' : 'Ready';
       closePanel();
       surface?.scroll('main.conversation', 'end');
@@ -3299,7 +3335,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       await persistActiveTranscript();
       clearReplayState();
       await connected.newSession();
-      void startConfigSync(connected, false, true);
+      void startConfigSync(connected, false, 'inherit');
       phase = 'Ready';
       closePanel();
     });
@@ -3440,8 +3476,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     }).then(() => {
       if (quitting || myToken !== configSyncToken) return;
       if (userPrefs.rememberModel && typeof value === 'string') {
-        if (option.category === 'model' || option.id === 'model') updatePrefs({ lastModel: value });
-        else if (option.category === 'thought_level' || option.id === 'thought_level') updatePrefs({ lastThinking: value });
+        if (option.category === 'model' || option.id === 'model') {
+          rememberSessionModel(active);
+          updatePrefs({ lastModel: value });
+        } else if (option.category === 'thought_level' || option.id === 'thought_level') updatePrefs({ lastThinking: value });
       }
       if (panel?.kind === 'config' && panel.id === option.id) {
         const returnedToSettings = settingsChildPanel;
@@ -4674,6 +4712,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       onClosePanel: closePanel,
       onUpdatePrefs: updatePrefs,
       onResetPrefs: resetPrefs,
+      onClearRememberedModel: clearRememberedModel,
       onCheckUpdates: checkUpdatesManually,
       onShowToast: showToast,
       onChangeConfig: changeConfig,
@@ -6153,14 +6192,13 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           stateManager.switchSession(connected.sessionId);
           openSessionTabs = recordOpenSessionTab(openSessionTabs, connected.sessionId);
         }
+        const initialId = connected.sessionId;
         const targetId = resumeId ?? launch?.conversationId;
-        let freshSession = targetId !== connected.sessionId;
         if (quitting) return;
         if (targetId && targetId !== connected.sessionId) {
           try {
             if (connected.capabilities.loadSession || (connected.capabilities.resumeSession && connected.resumeSession)) {
               await openSessionWithFastResume(connected, targetId);
-              freshSession = false;
             } else if (!resumeId) {
               stateManager.getConversation().notice(`Cannot open --conversation ${targetId}: session load/resume not advertised.`, true);
             }
@@ -6183,7 +6221,6 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
             if (latest && latest.sessionId !== connected.sessionId) {
               if (connected.capabilities.loadSession || (connected.capabilities.resumeSession && connected.resumeSession)) {
                 await openSessionWithFastResume(connected, latest.sessionId);
-                freshSession = false;
               }
             } else if (!latest) {
               stateManager.getConversation().notice('No previous conversation found in this workspace for --continue; started a new session.');
@@ -6194,7 +6231,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           }
         }
         if (quitting) return;
-        void startConfigSync(connected, !resumeId, freshSession);
+        const reopened = connected.sessionId !== initialId || targetId === initialId;
+        void startConfigSync(connected, !resumeId, resumeId ? 'preserve' : reopened ? 'restore' : 'inherit');
         phase = replayCoordinator.isReplaying ? 'Syncing history' : 'Ready';
         render();
         if (!replayCoordinator.isReplaying) surface?.scroll('main.conversation', 'end');
@@ -6542,8 +6580,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 continue;
               }
               if (effect.act === 'clear-remembered-model') {
-                updatePrefs({ lastModel: undefined, lastThinking: undefined });
-                showToast('Remembered model cleared', 'New sessions inherit official agy settings.');
+                clearRememberedModel();
                 continue;
               }
               if (effect.act === 'open-permissions') {
@@ -7059,6 +7096,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       await agent?.close();
       await turn;
       await configTask;
+      await configSyncPromise;
+      await sessionModels.flush();
       await reportTask;
       await sessionTask;
       await authTask;

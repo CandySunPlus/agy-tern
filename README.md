@@ -295,7 +295,7 @@ agy-tern --doctor                                 # Verify agy, tern, Bun, plugi
 
 ### Native model defaults
 
-New native chats use the model saved by official agy when the active ACP session offers a matching model. Otherwise they keep ACP's reported model. Explicit launch flags outrank an explicit workspace profile, and both outrank agy's saved model. A resumed or loaded conversation keeps its reported settings unless a launch override applies. Previous model and thinking choices recorded by agy-tern are history. Without an explicit reasoning override, agy owns the thinking level.
+New native chats use the model saved by official agy when the active ACP session offers a matching model. Otherwise they keep ACP's reported model. Explicit launch flags outrank an explicit workspace profile, and both outrank agy's saved model. With model history enabled, `-c`, `--resume` and `/sessions` restore the last confirmed main model ID for that workspace and conversation unless a launch override applies. Older chats without a matching record keep the ACP selection. Temporary one-shot prompts do not replace the saved ID. Settings can disable recall or forget an individual chat. The local `session-models/` directory stores IDs separately from transcript caches. Global model history never overrides a session. Without an explicit reasoning override, agy owns the thinking level.
 
 ### YOLO launch permissions
 
