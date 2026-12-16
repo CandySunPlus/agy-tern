@@ -164,8 +164,6 @@ export function buildSettingsViewData(input: SettingsViewInput): SettingsViewDat
       ? 'Session is disconnected; reconnect to configure live ACP options.'
       : 'Connected agy agent did not expose runtime configOptions.';
 
-  const hasSavedModelChoice = Boolean(userPrefs.lastModel || userPrefs.lastThinking);
-
   const sections: SettingsSectionData[] = [
     {
       id: 'transcript',
@@ -417,20 +415,18 @@ export function buildSettingsViewData(input: SettingsViewInput): SettingsViewDat
       rows: [
         {
           id: 'rememberModel',
-          label: 'Record selected model & thinking level',
-          hint: 'History only. New and reopened chats use the agy model unless the CLI or workspace profile overrides it.',
+          label: 'Remember each conversation’s model',
+          hint: 'Restore the last main model for this chat. CLI and workspace overrides take priority.',
           changed: userPrefs.rememberModel !== DEFAULT_PREFS.rememberModel,
           defaultLabel: DEFAULT_PREFS.rememberModel ? 'On' : 'Off',
           control: { k: 'switch', on: userPrefs.rememberModel },
         },
         {
           id: 'clearRememberedModel',
-          label: 'Reset remembered model choice',
-          hint: hasSavedModelChoice
-            ? `Saved: ${userPrefs.lastModel ?? 'unset'} · ${userPrefs.lastThinking ?? 'unset'}`
-            : 'Inheriting official agy settings',
-          changed: hasSavedModelChoice,
-          disabled: hasSavedModelChoice ? undefined : 'No recorded model choice',
+          label: 'Forget this conversation’s model',
+          changed: Boolean(userPrefs.lastModel || userPrefs.lastThinking),
+          hint: 'Clear the last selection history and use the default next time you open this chat. Other chats keep their models.',
+          disabled: lockReason,
           control: { k: 'action', act: 'clear-remembered-model', label: 'Use default' },
         },
       ],

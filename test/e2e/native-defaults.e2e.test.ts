@@ -5,6 +5,7 @@ import { createIsolatedEnv, runCli, type IsolatedEnv } from './harness/cli-runne
 import { TspHarness } from './harness/tsp-emulator';
 import { mergeLaunchWithWorkspaceProfile, normalizeWorkspaceProfile } from '../../src/workspace-profiles';
 import { normalizePrefs } from '../../src/prefs';
+import { SessionModels } from '../../src/session-names';
 
 const agent = resolve(import.meta.dir, 'fixtures/e2e-agent.ts');
 const mcpProgram = resolve(import.meta.dir, '../fixtures/stdio-mcp.ts');
@@ -366,13 +367,15 @@ for (const args of [['-c'], ['--resume', 'e2e-session-1']]) {
 }
 
 for (const action of ['open', 'resume']) {
-  test(`/sessions ${action} rereads the saved model on the target conversation`, async () => {
-    const { iso, log } = await setup();
+  test(`/sessions ${action} restores the target conversation model before the native default`, async () => {
+    const { iso, log, state } = await setup();
+    const models = new SessionModels(iso.cwd, join(state, 'session-models'));
+    await models.set('e2e-session-1', 'gemini-pro-orchestrator-neon');
     advertiseNeon(iso);
     const file = await writeNativeSettings(iso, JSON.stringify({ model: 'Small synthetic model' }));
     const harness = await launch(iso, log);
     await status(harness, 'model=fixture-small');
-    await writeFile(file, JSON.stringify({ model: 'Orchestrator (Neon)' }));
+    await writeFile(file, JSON.stringify({ model: 'Orchestrator (Carbon)' }));
     harness.sendText('/sessions');
     harness.sendKey('enter');
     const picker = await harness.waitForNode(n => n.k === 'picker' && n.p.title === 'Conversations' &&
@@ -381,6 +384,9 @@ for (const action of ['open', 'resume']) {
     await harness.waitForNode(n => n.id === picker.id && n.p.selected === 'e2e-session-1');
     harness.sendAction(picker.id, action);
     await harness.waitForText('Orchestrator (Gemini 4 Neon)', 'dock', 3_000);
+    await harness.close();
+    expect(await models.get('e2e-session-active')).toBe('fixture-small');
+    expect(await models.get('e2e-session-1')).toBe('gemini-pro-orchestrator-neon');
     const seen = await records(log);
     expect(seen.some(r => r.event === (action === 'open' ? 'session/load' : 'session/resume') &&
       r.sessionId === 'e2e-session-1')).toBe(true);
@@ -400,6 +406,7 @@ test('continue respects profile and CLI overrides and skips unchanged or unavail
     advertiseNeon(iso);
     await writeNativeSettings(iso, JSON.stringify({ model: saved }));
     if (profile) {
+      await new SessionModels(iso.cwd, join(state, 'session-models')).set('e2e-session-1', 'fixture-orchestrator-carbon');
       await writeFile(join(state, 'profiles.json'), JSON.stringify({ [iso.cwd]: { model: profile, updatedAt: '2026-01-01T00:00:00Z' } }));
     }
     const harness = await launch(iso, log, cli ? ['-c', '--model', cli] : ['-c']);
@@ -409,3 +416,89 @@ test('continue respects profile and CLI overrides and skips unchanged or unavail
     await harness.close();
   }
 }, 25_000);
+
+test('continue and explicit resume recall distinct main models across restarts and changed defaults', async () => {
+  const { iso, log } = await setup();
+  advertiseNeon(iso);
+  const settings = await writeNativeSettings(iso, JSON.stringify({ model: 'Orchestrator (Neon)' }));
+  const first = await launch(iso, log, ['-c']);
+  await status(first, 'model=gemini-pro-orchestrator-neon');
+  await first.close();
+
+  const second = await launch(iso, log, ['--resume', 'e2e-session-2']);
+  await status(second, 'model=gemini-pro-orchestrator-neon');
+  second.sendText('/model fixture-orchestrator-carbon');
+  second.sendKey('enter');
+  await second.waitForText('Orchestrator (Carbon)', 'dock');
+  await second.waitForReady();
+  await second.close();
+
+  await writeFile(settings, JSON.stringify({ model: 'Small synthetic model' }));
+  await writeFile(log, '');
+  const continued = await launch(iso, log, ['-c']);
+  await continued.waitForText('Orchestrator (Gemini 4 Neon)', 'dock');
+  await status(continued, 'model=gemini-pro-orchestrator-neon');
+  await continued.close();
+  const resumed = await launch(iso, log, ['--resume', 'e2e-session-2']);
+  await status(resumed, 'model=fixture-orchestrator-carbon');
+  expect((await records(log)).filter(r => r.event === 'session/set_config_option').map(r => [r.sessionId, r.value]))
+    .toEqual([['e2e-session-1', 'gemini-pro-orchestrator-neon'], ['e2e-session-2', 'fixture-orchestrator-carbon']]);
+}, 25_000);
+
+test('disabled or unavailable session history falls back without losing the saved model', async () => {
+  for (const rememberModel of [true, false]) {
+    const { iso, log, state } = await setup();
+    advertiseNeon(iso);
+    const models = new SessionModels(iso.cwd, join(state, 'session-models'));
+    // Even an exact display label is not a valid stored ID.
+    const id = rememberModel ? 'Orchestrator (Carbon)' : 'fixture-orchestrator-carbon';
+    await models.set('e2e-session-1', id);
+    await writeFile(join(state, 'prefs.json'), JSON.stringify({ rememberModel }));
+    await writeNativeSettings(iso, JSON.stringify({ model: 'Orchestrator (Neon)' }));
+    const harness = await launch(iso, log, ['-c']);
+    await status(harness, 'model=gemini-pro-orchestrator-neon');
+    await harness.close();
+    expect(await models.get('e2e-session-1')).toBe(id);
+  }
+}, 15_000);
+
+test('one-shot prompts and rejected switches leave the confirmed main model intact', async () => {
+  const { iso, log, state } = await setup();
+  const models = new SessionModels(iso.cwd, join(state, 'session-models'));
+  await models.set('e2e-session-1', 'fixture-large');
+  await writeNativeSettings(iso, JSON.stringify({ model: 'Small synthetic model' }));
+  const harness = await launch(iso, log, ['-c']);
+  await status(harness, 'model=fixture-large');
+  expect((await records(log)).filter(r => r.event === 'session/set_config_option')).toEqual([]);
+  harness.sendText('/model fixture-small /fixture-status');
+  harness.sendKey('enter');
+  await status(harness, 'model=fixture-small');
+  await harness.waitForText('Large synthetic model', 'dock');
+  harness.sendText('/model fixture-rejected');
+  harness.sendKey('enter');
+  await harness.waitForText('fixture config selection rejected');
+  await harness.close();
+  expect(await models.get('e2e-session-1')).toBe('fixture-large');
+}, 15_000);
+
+test('Settings forgets only the active conversation and the next continue uses the default', async () => {
+  const { iso, log, state } = await setup();
+  const models = new SessionModels(iso.cwd, join(state, 'session-models'));
+  await models.set('e2e-session-1', 'fixture-large');
+  await models.set('e2e-session-2', 'fixture-large');
+  await writeNativeSettings(iso, JSON.stringify({ model: 'Small synthetic model' }));
+  const harness = await launch(iso, log, ['-c']);
+  await status(harness, 'model=fixture-large');
+  harness.sendText('/settings');
+  harness.sendKey('enter');
+  await harness.waitForNode(node => node.k === 'prefs');
+  harness.sendAction('layer.prefs', 'page', { value: 'session' });
+  await harness.waitForNode(node => node.k === 'prefs' && node.p.page === 'session');
+  harness.sendAction('layer.prefs', 'clear-remembered-model');
+  await harness.waitForText('Model forgotten');
+  await harness.close();
+  expect(await models.get('e2e-session-1')).toBeUndefined();
+  expect(await models.get('e2e-session-2')).toBe('fixture-large');
+  const reopened = await launch(iso, log, ['-c']);
+  await status(reopened, 'model=fixture-small');
+}, 15_000);

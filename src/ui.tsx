@@ -86,7 +86,7 @@ import {
   TranscriptStore,
   type SessionPreview,
 } from './history';
-import { deriveAutoSessionTitle, SessionNames } from './session-names';
+import { deriveAutoSessionTitle, SessionModels, SessionNames } from './session-names';
 import { PromptTemplatesStore, type PromptTemplate } from './templates';
 import {
   applyDocWireEvent,
@@ -302,6 +302,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   let authBusy = false;
   let authTask: Promise<void> | undefined;
   const names = new SessionNames(options.cwd);
+  const sessionModels = new SessionModels(options.cwd);
   const profileStore = new WorkspaceProfilesStore();
   let workspaceProfile: WorkspaceProfile | undefined = profileStore.getSync(options.cwd);
   let micServe: ManagedMicServe | undefined;
@@ -2832,10 +2833,33 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     }).catch(() => {});
   }
 
+  type ModelPolicy = 'inherit' | 'restore' | 'preserve';
+
+  function rememberSessionModel(connected: AgentSession): void {
+    if (!userPrefs.rememberModel) return;
+    const option = modelOption(connected.metadata.configOptions);
+    if (option?.type !== 'select' || !configValues(option).some(v => v.value === option.currentValue)) return;
+    // Keep disk writes out of the startup lock so the first command can run immediately.
+    void sessionModels.set(connected.sessionId, option.currentValue).catch(() => {
+      if (!quitting) showToast('Could not save this conversation’s model');
+    });
+  }
+
+  function clearRememberedModel(): void {
+    const id = agent?.sessionId;
+    if (!id || configLockReason()) return;
+    updatePrefs({ lastModel: undefined, lastThinking: undefined });
+    void sessionModels.set(id, '').then(() => {
+      if (!quitting) showToast('Model forgotten', 'Reopen this conversation to use the default.');
+    }).catch(() => {
+      if (!quitting) showToast('Could not clear this conversation’s model');
+    });
+  }
+
   function startConfigSync(
     connected: AgentSession,
     allowExplicitWarnings: boolean,
-    modelPolicy: 'inherit' | 'preserve',
+    modelPolicy: ModelPolicy,
   ): Promise<void> {
     const token = ++configSyncToken;
     const sessionId = connected.sessionId;
@@ -2845,7 +2869,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     const task = applyPreferredConfigOptions(
       connected,
       allowExplicitWarnings,
-      modelPolicy === 'inherit',
+      modelPolicy,
       () => quitting || token !== configSyncToken || connected.sessionId !== sessionId,
     ).catch(() => {}).finally(() => {
       if (!quitting && token === configSyncToken) {
@@ -2861,16 +2885,26 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
   async function applyPreferredConfigOptions(
     connected: AgentSession,
     allowExplicitWarnings: boolean,
-    useNativeModel: boolean,
+    modelPolicy: ModelPolicy,
     shouldCancel?: () => boolean,
   ): Promise<void> {
     const requestedModel = options.initialConfig?.model;
     const requestedThinking = options.initialConfig?.thinking;
     const requestedMode = options.initialConfig?.mode;
-    const preferredModel = requestedModel ?? (useNativeModel ? readAgySettings().model : undefined);
+    const savedId = !requestedModel && modelPolicy === 'restore' && userPrefs.rememberModel
+      ? await sessionModels.get(connected.sessionId).catch(() => undefined)
+      : undefined;
+    if (shouldCancel?.()) return;
+    const selector = modelOption(connected.metadata.configOptions);
+    // Session history contains an exact ACP ID, never a display label or a planner/executor name.
+    const restoredId = savedId && selector && configValues(selector).some(v => v.value === savedId)
+      ? savedId : undefined;
+    const preferredModel = requestedModel ?? restoredId ?? (modelPolicy !== 'preserve' ? readAgySettings().model : undefined);
+    // Keep an unavailable choice for a later session where ACP advertises it again.
+    let recordModel = !savedId && (modelPolicy !== 'preserve' || !!requestedModel);
 
     const requests: Array<{ opt: SessionConfigOption | undefined; wanted: string; label: string; explicit: boolean }> = [
-      ...(preferredModel ? [{ opt: modelOption(connected.metadata.configOptions), wanted: preferredModel, label: 'model', explicit: !!requestedModel }] : []),
+      ...(preferredModel ? [{ opt: selector, wanted: preferredModel, label: 'model', explicit: !!requestedModel }] : []),
       ...(requestedMode ? [{
         opt: connected.metadata.configOptions.find(o => o.category === 'mode' || o.id === 'mode'),
         wanted: requestedMode,
@@ -2900,6 +2934,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         ?? (labels.length === 1 ? labels[0] : undefined)
         ?? (aliases.length === 1 ? aliases[0] : undefined);
       if (!matched) {
+        if (item.opt === selector) recordModel = false;
         if (item.explicit && allowExplicitWarnings) {
           stateManager.getConversation().notice(`Requested --${item.label.replace(' level', '')} "${item.wanted}" was not among session options.`, true);
         } else if (!item.explicit && allowExplicitWarnings) {
@@ -2912,6 +2947,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         await connected.setConfigOption(item.opt.id, matched.value);
         metadata = connected.metadata;
       } catch (err) {
+        if (item.opt === selector) recordModel = false;
         if (item.explicit && allowExplicitWarnings) {
           stateManager.getConversation().notice(`Failed to apply --${item.label.replace(' level', '')}: ${err instanceof Error ? err.message : String(err)}`, true);
         } else if (!item.explicit && allowExplicitWarnings && !shouldCancel?.()) {
@@ -2919,6 +2955,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
         }
       }
     }
+    if (recordModel && !shouldCancel?.()) rememberSessionModel(connected);
   }
 
   function loadGitDiffPreview(entry: GitStatusEntry): void {
@@ -3025,7 +3062,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     runSessionAction(label, async connected => {
       await persistActiveTranscript();
       await openSessionWithFastResume(connected, id, requestedMode);
-      void startConfigSync(connected, false, 'inherit');
+      void startConfigSync(connected, false, 'restore');
       phase = replayCoordinator.isReplaying ? 'Syncing history' : 'Ready';
       closePanel();
       surface?.scroll('main.conversation', 'end');
@@ -3404,8 +3441,10 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
     }).then(() => {
       if (quitting || myToken !== configSyncToken) return;
       if (userPrefs.rememberModel && typeof value === 'string') {
-        if (option.category === 'model' || option.id === 'model') updatePrefs({ lastModel: value });
-        else if (option.category === 'thought_level' || option.id === 'thought_level') updatePrefs({ lastThinking: value });
+        if (option.category === 'model' || option.id === 'model') {
+          rememberSessionModel(active);
+          updatePrefs({ lastModel: value });
+        } else if (option.category === 'thought_level' || option.id === 'thought_level') updatePrefs({ lastThinking: value });
       }
       if (panel?.kind === 'config' && panel.id === option.id) {
         const returnedToSettings = settingsChildPanel;
@@ -4638,6 +4677,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       onClosePanel: closePanel,
       onUpdatePrefs: updatePrefs,
       onResetPrefs: resetPrefs,
+      onClearRememberedModel: clearRememberedModel,
       onCheckUpdates: checkUpdatesManually,
       onShowToast: showToast,
       onChangeConfig: changeConfig,
@@ -6090,6 +6130,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           stateManager.switchSession(connected.sessionId);
           openSessionTabs = recordOpenSessionTab(openSessionTabs, connected.sessionId);
         }
+        const initialId = connected.sessionId;
         const targetId = resumeId ?? launch?.conversationId;
         if (quitting) return;
         if (targetId && targetId !== connected.sessionId) {
@@ -6128,9 +6169,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
           }
         }
         if (quitting) return;
-        // A reconnect keeps the active model. Explicitly opening an old chat
-        // follows the same saved model preference as starting a new one.
-        void startConfigSync(connected, !resumeId, resumeId ? 'preserve' : 'inherit');
+        const reopened = connected.sessionId !== initialId || targetId === initialId;
+        void startConfigSync(connected, !resumeId, resumeId ? 'preserve' : reopened ? 'restore' : 'inherit');
         phase = replayCoordinator.isReplaying ? 'Syncing history' : 'Ready';
         render();
         if (!replayCoordinator.isReplaying) surface?.scroll('main.conversation', 'end');
@@ -6499,8 +6539,7 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
                 continue;
               }
               if (effect.act === 'clear-remembered-model') {
-                updatePrefs({ lastModel: undefined, lastThinking: undefined });
-                showToast('Remembered model cleared', 'New and reopened chats inherit the agy model.');
+                clearRememberedModel();
                 continue;
               }
               if (effect.act === 'open-permissions') {
@@ -7017,6 +7056,8 @@ export async function runNativeChat(options: AgentOptions, launch?: ChatLaunchSt
       await agent?.close();
       await turn;
       await configTask;
+      await configSyncPromise;
+      await sessionModels.flush();
       await reportTask;
       await sessionTask;
       await authTask;

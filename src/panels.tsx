@@ -25,9 +25,7 @@ import type { CheckpointDiffSummary, TurnCheckpoint } from './checkpoints';
 import { summarizeTurnTelemetry, type TurnTelemetrySample } from './turn-telemetry';
 import { TernDoc, TernWeb } from './tern-elements';
 import {
-  DEFAULT_MODEL_ID,
   DEFAULT_PREFS,
-  DEFAULT_THINKING_ID,
   type ComposerLines,
   type DiffMode,
   type MotionPref,
@@ -243,6 +241,7 @@ export interface PanelRenderContext {
   onClosePanel(): void;
   onUpdatePrefs(patch: Partial<UserPrefs>): void;
   onResetPrefs(): void;
+  onClearRememberedModel(): void;
   onCheckUpdates?(): void;
   onShowToast(text: string, sub?: string): void;
   onChangeConfig(option: SessionConfigOption, value: string | boolean): void;
@@ -398,8 +397,7 @@ function renderPrefsPanel(ctx: PanelRenderContext): JSX.Element {
   const handleRowReset = (rowId: unknown): void => {
     if (typeof rowId !== 'string') return;
     if (rowId === 'clearRememberedModel') {
-      ctx.onUpdatePrefs({ lastModel: undefined, lastThinking: undefined });
-      ctx.onShowToast('Remembered model cleared', `Default for new sessions: ${DEFAULT_MODEL_ID} (${DEFAULT_THINKING_ID})`);
+      ctx.onClearRememberedModel();
       return;
     }
     const patch = patchForPrefRowReset(rowId);

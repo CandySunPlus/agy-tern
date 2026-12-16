@@ -31,15 +31,15 @@ export function deriveAutoSessionTitle(text: string, maxChars = 48): string | un
   return out || undefined;
 }
 
-// Frontend labels only; this never renames a session on the ACP server.
-export class SessionNames {
+// Local text values keyed by workspace and opaque ACP session ID.
+class SessionTextStore {
   private readonly cwd: string;
   private readonly directory: string;
   private writeChain: Promise<unknown> = Promise.resolve();
 
-  constructor(cwd: string, stateDirectory?: string) {
+  constructor(cwd: string, directory: string, private readonly normalize: (text: string) => string) {
     this.cwd = resolve(cwd);
-    this.directory = resolve(stateDirectory ?? join(defaultAgyTernStateDir(), 'session-names'));
+    this.directory = resolve(directory);
   }
 
   private runSerialized<T>(fn: () => Promise<T>): Promise<T> {
@@ -53,7 +53,12 @@ export class SessionNames {
     return join(this.directory, `${hash}.txt`);
   }
 
+  async flush(): Promise<void> {
+    await this.writeChain;
+  }
+
   async get(sessionId: string): Promise<string | undefined> {
+    await this.flush();
     let contents: Buffer;
     try {
       contents = await readFile(this.filename(sessionId));
@@ -62,8 +67,8 @@ export class SessionNames {
       throw error;
     }
     const name = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(contents);
-    const normalized = normalizeName(name);
-    if (!normalized || name !== normalized) throw new Error('Stored session name is empty or untrimmed');
+    const normalized = this.normalize(name);
+    if (!normalized || name !== normalized) throw new Error('Stored session value is empty or untrimmed');
     return name;
   }
 
@@ -98,7 +103,7 @@ export class SessionNames {
 
   async set(sessionId: string, name: string): Promise<void> {
     await this.runSerialized(async () => {
-      name = normalizeName(name);
+      name = this.normalize(name);
       const filename = this.filename(sessionId);
       if (!name) {
         try {
@@ -123,6 +128,24 @@ export class SessionNames {
       } finally {
         await rm(temporary, { force: true });
       }
+    });
+  }
+}
+
+// Frontend labels only; this never renames a session on the ACP server.
+export class SessionNames extends SessionTextStore {
+  constructor(cwd: string, directory = join(defaultAgyTernStateDir(), 'session-names')) {
+    super(cwd, directory, normalizeName);
+  }
+}
+
+export class SessionModels extends SessionTextStore {
+  constructor(cwd: string, directory = join(defaultAgyTernStateDir(), 'session-models')) {
+    super(cwd, directory, id => {
+      if (id.length > 512 || id !== id.trim() || !id.isWellFormed() || /[\p{Cc}\u2028\u2029]/u.test(id)) {
+        throw new Error('Invalid session model ID');
+      }
+      return id;
     });
   }
 }

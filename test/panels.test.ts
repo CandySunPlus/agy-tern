@@ -108,6 +108,7 @@ function baseContext(panel: Panel): PanelRenderContext {
     onClosePanel: () => {},
     onUpdatePrefs: () => {},
     onResetPrefs: () => {},
+    onClearRememberedModel: () => {},
     onShowToast: () => {},
     onChangeConfig: () => {},
     onChooseCommand: () => {},

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deriveAutoSessionTitle, SessionNames } from '../src/session-names';
+import { deriveAutoSessionTitle, SessionModels, SessionNames } from '../src/session-names';
 
 let root: string;
 let directory: string;
@@ -208,4 +208,20 @@ describe('auto-derived session titles', () => {
     await names.set('auto-sess', derived!);
     expect(await names.get('auto-sess')).toBe(derived);
   });
+});
+
+test('session models are isolated by workspace and session, and can be forgotten individually', async () => {
+  const dir = join(root, 'session-models');
+  const a = new SessionModels(join(root, 'a'), dir);
+  const b = new SessionModels(join(root, 'b'), dir);
+  await a.set('first', 'model-a');
+  await a.set('second', 'model-b');
+  expect(await b.get('first')).toBeUndefined();
+  await b.set('first', 'model-c');
+  await a.set('first', '');
+  expect(await a.get('first')).toBeUndefined();
+  expect(await a.get('second')).toBe('model-b');
+  expect(await b.get('first')).toBe('model-c');
+  await expect(b.set('first', 'bad\nvalue')).rejects.toThrow();
+  expect(await b.get('first')).toBe('model-c');
 });
