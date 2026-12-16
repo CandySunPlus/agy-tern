@@ -292,18 +292,23 @@ test('new chat selects the advertised label from native settings before the firs
   expect(await readFile(file, 'utf8')).toBe(settings);
 });
 
-test('the official Orchestrator (Neon) preference selects the corresponding advertised planner', async () => {
-  const { iso, log } = await setup();
-  await writeNativeSettings(iso, JSON.stringify({ model: 'Orchestrator (Neon)' }));
+function advertiseNeon(iso: IsolatedEnv) {
   iso.env.AGY_E2E_CONFIG_OVERRIDE = JSON.stringify([{
     id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'fixture-small',
     options: [
       { value: 'fixture-small', name: 'Small synthetic model' },
+      { value: 'fixture-large', name: 'Large synthetic model' },
       { value: 'fixture-neon', name: 'Gemini 4 Neon' },
       { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Gemini 4 Neon)' },
       { value: 'fixture-orchestrator-carbon', name: 'Orchestrator (Carbon)' },
     ],
   }]);
+}
+
+test('the official Orchestrator (Neon) preference selects the corresponding advertised planner', async () => {
+  const { iso, log } = await setup();
+  await writeNativeSettings(iso, JSON.stringify({ model: 'Orchestrator (Neon)' }));
+  advertiseNeon(iso);
   const harness = await launch(iso, log);
   await status(harness, 'model=gemini-pro-orchestrator-neon');
   const seen = await records(log);
@@ -324,7 +329,7 @@ test('new conversations reread the native model and skip a setter when ACP alrea
   expect((await records(log)).filter(r => r.event === 'session/set_config_option').map(r => r.value)).toEqual(['fixture-large']);
 });
 
-test('native model defaults preserve loaded conversation settings and ignore unavailable labels', async () => {
+test('unavailable or missing native defaults leave the ACP model unchanged', async () => {
   const invalid = await setup();
   await writeNativeSettings(invalid.iso, JSON.stringify({ model: 'Unavailable synthetic choice' }));
   const fresh = await launch(invalid.iso, invalid.log);
@@ -333,10 +338,74 @@ test('native model defaults preserve loaded conversation settings and ignore una
   await fresh.close();
 
   const resumed = await setup();
-  await writeNativeSettings(resumed.iso, JSON.stringify({ model: 'Small synthetic model' }));
   const reopened = await launch(resumed.iso, resumed.log, ['--resume', 'e2e-session-1']);
   await status(reopened, 'model=fixture-large');
   const seen = await records(resumed.log);
   expect(seen.some(r => ['session/load', 'session/resume'].includes(r.event))).toBe(true);
   expect(seen.filter(r => r.event === 'session/set_config_option')).toEqual([]);
 }, 15_000);
+
+for (const args of [['-c'], ['--resume', 'e2e-session-1']]) {
+  test(`${args[0]} applies the saved Orchestrator to the restored session before the first prompt`, async () => {
+    const { iso, log } = await setup();
+    advertiseNeon(iso);
+    const settings = JSON.stringify({ model: 'Orchestrator (Neon)' });
+    const file = await writeNativeSettings(iso, settings);
+    const harness = await launch(iso, log, args);
+    await status(harness, 'model=gemini-pro-orchestrator-neon');
+    const seen = await records(log);
+    const setters = seen.filter(r => r.event === 'session/set_config_option');
+    expect(setters.map(r => [r.sessionId, r.configId, r.value]))
+      .toEqual([['e2e-session-1', 'model', 'gemini-pro-orchestrator-neon']]);
+    const loadIndex = seen.findIndex(r => r.event === 'session/load');
+    expect(loadIndex).toBeGreaterThanOrEqual(0);
+    expect(seen.indexOf(setters[0])).toBeGreaterThan(loadIndex);
+    expect(seen.indexOf(setters[0])).toBeLessThan(seen.findIndex(r => r.event === 'session/prompt'));
+    expect(await readFile(file, 'utf8')).toBe(settings);
+  }, 12_000);
+}
+
+for (const action of ['open', 'resume']) {
+  test(`/sessions ${action} rereads the saved model on the target conversation`, async () => {
+    const { iso, log } = await setup();
+    advertiseNeon(iso);
+    const file = await writeNativeSettings(iso, JSON.stringify({ model: 'Small synthetic model' }));
+    const harness = await launch(iso, log);
+    await status(harness, 'model=fixture-small');
+    await writeFile(file, JSON.stringify({ model: 'Orchestrator (Neon)' }));
+    harness.sendText('/sessions');
+    harness.sendKey('enter');
+    const picker = await harness.waitForNode(n => n.k === 'picker' && n.p.title === 'Conversations' &&
+      n.p.state === 'ready' && Array.isArray(n.p.order) && n.p.order.includes('e2e-session-1'));
+    harness.sendSelect(picker.id, 'e2e-session-1');
+    await harness.waitForNode(n => n.id === picker.id && n.p.selected === 'e2e-session-1');
+    harness.sendAction(picker.id, action);
+    await harness.waitForText('Orchestrator (Gemini 4 Neon)', 'dock', 3_000);
+    const seen = await records(log);
+    expect(seen.some(r => r.event === (action === 'open' ? 'session/load' : 'session/resume') &&
+      r.sessionId === 'e2e-session-1')).toBe(true);
+    expect(seen.filter(r => r.event === 'session/set_config_option').map(r => [r.sessionId, r.configId, r.value]))
+      .toEqual([['e2e-session-1', 'model', 'gemini-pro-orchestrator-neon']]);
+  }, 12_000);
+}
+
+test('continue respects profile and CLI overrides and skips unchanged or unavailable models', async () => {
+  for (const { saved, profile, cli, expected } of [
+    { saved: 'Orchestrator (Neon)', profile: 'fixture-small', cli: undefined, expected: 'fixture-small' },
+    { saved: 'Orchestrator (Neon)', profile: 'fixture-small', cli: 'fixture-neon', expected: 'fixture-neon' },
+    { saved: 'Large synthetic model', profile: undefined, cli: undefined, expected: 'fixture-large' },
+    { saved: 'Unavailable synthetic model', profile: undefined, cli: undefined, expected: 'fixture-large' },
+  ]) {
+    const { iso, log, state } = await setup();
+    advertiseNeon(iso);
+    await writeNativeSettings(iso, JSON.stringify({ model: saved }));
+    if (profile) {
+      await writeFile(join(state, 'profiles.json'), JSON.stringify({ [iso.cwd]: { model: profile, updatedAt: '2026-01-01T00:00:00Z' } }));
+    }
+    const harness = await launch(iso, log, cli ? ['-c', '--model', cli] : ['-c']);
+    await status(harness, `model=${expected}`);
+    const setters = (await records(log)).filter(r => r.event === 'session/set_config_option');
+    expect(setters.map(r => r.value)).toEqual(expected === 'fixture-large' ? [] : [expected]);
+    await harness.close();
+  }
+}, 25_000);

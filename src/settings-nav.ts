@@ -418,7 +418,7 @@ export function buildSettingsViewData(input: SettingsViewInput): SettingsViewDat
         {
           id: 'rememberModel',
           label: 'Record selected model & thinking level',
-          hint: 'History only. New sessions inherit official agy settings unless CLI or workspace profile overrides them.',
+          hint: 'History only. New and reopened chats use the agy model unless the CLI or workspace profile overrides it.',
           changed: userPrefs.rememberModel !== DEFAULT_PREFS.rememberModel,
           defaultLabel: DEFAULT_PREFS.rememberModel ? 'On' : 'Off',
           control: { k: 'switch', on: userPrefs.rememberModel },
